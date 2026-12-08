@@ -397,7 +397,7 @@ function AuthScreen({onAuth}) {
 // Tier upgrades use real Stripe Payment Links instead (see PAYMENT_LINKS).
 function Checkout({item,onClose}) {
   return (
-    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:400,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:34}}>
         <div style={{textAlign:"center",padding:"28px 0"}}>
           <div style={{fontSize:48,marginBottom:10}}>⏳</div>
@@ -426,7 +426,7 @@ function ReportModal({postId,onClose}) {
     }catch(e){ console.error("Report failed:",e); setFailed(true); }
   };
   return (
-    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:500,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"center",justifyContent:"center",padding:24}}>
+    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"center",justifyContent:"center",padding:24}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:360,background:C.card,borderRadius:18,border:`1px solid ${C.border}`,padding:22}}>
         <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,marginBottom:5}}>Report Content</div>
         <div style={{color:C.muted,fontSize:13,marginBottom:16}}>{done?"Thanks, we will review this report.":"Help us keep ShareMe safe."}</div>
@@ -445,7 +445,7 @@ function ReportModal({postId,onClose}) {
 
 // ─── POST DETAIL ──────────────────────────────────────────────
 function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete}) {
-  const [liked,setLiked]=useState(false);
+  const [liked,setLiked]=useState(p.likedByMe||false);
   const [txt,setTxt]=useState("");
   const [report,setReport]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(false);
@@ -499,7 +499,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
   },[]);
 
   return (
-    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:200,background:"rgba(0,0,0,.85)",backdropFilter:"blur(6px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.85)",backdropFilter:"blur(6px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
       <div
         className="ms"
         ref={sheetRef}
@@ -620,7 +620,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
 
 // ─── POST CARD ────────────────────────────────────────────────
 function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
-  const [liked,setLiked]=useState(false);
+  const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike(post.id,!liked);};
   const cat=gC(post.cat);
   const lt=gT(post.minT||"local");
@@ -830,7 +830,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 // ─── WORLD POST CARD ──────────────────────────────────────────
 // Like PostCard but shows country flag instead of distance
 function WorldPostCard({post,onOpen,onLike}) {
-  const [liked,setLiked]=useState(false);
+  const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike&&onLike(post.id,!liked);};
   const cat=gC(post.cat);
   return(
@@ -910,7 +910,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
   const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"],["video","🎬","Video"]];
 
   return (
-    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:100,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end"}}>
+    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end"}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,margin:"0 auto",background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28,maxHeight:"90vh",overflowY:"auto"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18}}>New Post</div>
@@ -1301,7 +1301,7 @@ function UpgradeScreen({tier,user,onRefreshTier}) {
           );
         })}
       </div>
-      {pendingTier&&<div className="mb" onClick={()=>setPendingTier(null)} style={{position:"fixed",inset:0,zIndex:400,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+      {pendingTier&&<div className="mb" onClick={()=>setPendingTier(null)} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
         <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:34}}>
           <div style={{textAlign:"center",padding:"10px 0 16px"}}>
             <div style={{fontSize:40,marginBottom:10}}>💳</div>
@@ -2226,7 +2226,7 @@ function CreateGroupModal({onClose,onCreate,tier}) {
   const [desc,setDesc]=useState("");
   const emojis=["💬","🎵","🍽️","⚽","🎉","☕","🎸","🏃","📚","🎮","🌿","✨"];
   return(
-    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:200,background:"rgba(0,0,0,.8)",backdropFilter:"blur(5px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.8)",backdropFilter:"blur(5px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:32}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18}}>Create Group</div>
@@ -2837,7 +2837,10 @@ export default function App() {
   },[authed,loc,myStatus,tier]);
 
   const like=async(id,l)=>{
-    setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1)}:p));
+    setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1),likedByMe:l}:p));
+    // The open post detail is a snapshot: update its count too, or the
+    // number in the detail view never moves when you tap like there.
+    setDetail(prev=>prev?.id===id?{...prev,likes:prev.likes+(l?1:-1),likedByMe:l}:prev);
     if(!supabase || !user?.id) return;
     if(l) { const {error} = await supabase.from("post_likes").insert({post_id:id, user_id:user.id}); if(error) console.error("like", error);
       else { const post=posts.find(p=>p.id===id); if(post?.uid) notifyUser(post.uid,"like",id,`${user.name} liked your post`); } }
@@ -3232,13 +3235,13 @@ export default function App() {
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={setViewingProfile} isMine={detail.uid===user?.id} onDelete={deletePost}/>}
       {showModeration&&(
-        <div className="mb" style={{position:"fixed",inset:0,zIndex:250,background:C.bg,overflowY:"auto"}}>
+        <div className="mb" style={{position:"fixed",inset:0,zIndex:1200,background:C.bg,overflowY:"auto"}}>
           <ModerationScreen onBack={()=>setShowModeration(false)} onPostRemoved={id=>setPosts(ps=>ps.filter(p=>p.id!==id))} onCountChange={setOpenReportCount}/>
         </div>
       )}
       {/* Public profile overlay — slides over everything */}
       {viewingProfile&&(
-        <div className="mb" style={{position:"fixed",inset:0,zIndex:250,background:C.bg,overflowY:"auto"}}>
+        <div className="mb" style={{position:"fixed",inset:0,zIndex:1200,background:C.bg,overflowY:"auto"}}>
           <PublicProfileScreen
             profileUser={viewingProfile}
             onBack={()=>setViewingProfile(null)}
