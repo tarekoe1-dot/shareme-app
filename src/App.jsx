@@ -428,10 +428,11 @@ function ReportModal({postId,onClose}) {
 }
 
 // ─── POST DETAIL ──────────────────────────────────────────────
-function DetailModal({p,onClose,onLike,onComment,onViewProfile}) {
+function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete}) {
   const [liked,setLiked]=useState(false);
   const [txt,setTxt]=useState("");
   const [report,setReport]=useState(false);
+  const [confirmDelete,setConfirmDelete]=useState(false);
   const cat=gC(p.cat);
   const toggle=()=>{setLiked(l=>!l);onLike(p.id,!liked);};
   const submit=()=>{if(!txt.trim())return;onComment(p.id,txt.trim());setTxt("");};
@@ -549,6 +550,16 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile}) {
             );
           })()}
         </div>
+
+        {/* Delete — only on your own posts */}
+        {isMine&&<div style={{padding:"0 18px 14px"}}>
+          {!confirmDelete
+            ?<button onClick={()=>setConfirmDelete(true)} style={{width:"100%",background:"none",border:"1px solid rgba(255,77,109,.4)",borderRadius:10,padding:"10px 0",cursor:"pointer",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>🗑 Delete this post</button>
+            :<div style={{display:"flex",gap:9}}>
+              <button onClick={()=>onDelete&&onDelete(p)} style={{flex:1,background:"#ff4d6d",border:"none",borderRadius:10,padding:"10px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Yes, delete it</button>
+              <button onClick={()=>setConfirmDelete(false)} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Keep it</button>
+            </div>}
+        </div>}
 
         {/* Actions */}
         <div style={{padding:"10px 18px 14px",borderTop:`1px solid ${C.border}`,display:"flex",gap:9}}>
@@ -2621,7 +2632,7 @@ export default function App() {
     const prof = profilesById[row.user_id];
     const uname = prof?.username || prof?.display_name || "user";
     return {
-      id: row.id, user: uname, av: initials(uname),
+      id: row.id, uid: row.user_id, user: uname, av: initials(uname),
       type: row.type || "text", cat: row.category || "community",
       content: row.content, link: row.link || undefined,
       img: row.image_url || undefined, tags: row.tags || [],
@@ -2738,7 +2749,7 @@ export default function App() {
       if(error){ console.error("create post", error); setPostError("Could not save your post: "+(error.message||"please try again.")); return; }
       if(data?.id) dbId = data.id;
     }
-    setPosts(ps=>[{id:dbId,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:0,nO:0,img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:0,nO:0,img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
     setSU(s=>s+1); setLastPostTime(Date.now());
   };
   // ── Step 4: the paid tier comes from profiles.tier, which only the
@@ -2753,6 +2764,21 @@ export default function App() {
       setTier(data.tier);
       if(data.tier!=="free"&&returnedFromCheckout){setUpConf(data.tier);setTimeout(()=>setUpConf(null),4000);}
     }
+  };
+
+  // ── Delete your own post ──────────────────────────────────────
+  // The database only lets you delete your own posts, and deleting the
+  // post row also removes its comments, likes and reports.
+  const deletePost=async(post)=>{
+    if(!supabase||!post?.id)return;
+    const {error}=await supabase.from("posts").delete().eq("id",post.id);
+    if(error){ console.error("delete post",error); setPostError("Could not delete your post: "+(error.message||"please try again.")); return; }
+    if(post.img&&post.img.includes("/post-images/")){
+      const path=post.img.split("/post-images/")[1];
+      if(path) await supabase.storage.from("post-images").remove([decodeURIComponent(path)]);
+    }
+    setPosts(ps=>ps.filter(p=>p.id!==post.id));
+    setDetail(null);
   };
 
   // DM handlers
@@ -2893,7 +2919,7 @@ export default function App() {
       </div>
       {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
-      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={setViewingProfile}/>}
+      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={setViewingProfile} isMine={detail.uid===user?.id} onDelete={deletePost}/>}
       {/* Public profile overlay — slides over everything */}
       {viewingProfile&&(
         <div className="mb" style={{position:"fixed",inset:0,zIndex:250,background:C.bg,overflowY:"auto"}}>
