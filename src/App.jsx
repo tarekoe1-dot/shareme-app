@@ -1181,7 +1181,7 @@ function BoostScreen({posts,tier}) {
 // ─── NOTIFICATIONS SCREEN ────────────────────────────────────
 function NotifsScreen({bprefs,onOpenBroadcastSettings}) {
   const [notifs,setNotifs]=useState(NOTIFS);
-  const [activeTab,setActiveTab]=useState("activity"); // activity | broadcasts
+  const [activeTab,setActiveTab]=useState("activity"); // broadcasts hidden until they are real
   const unreadActivity=notifs.filter(n=>n.unread).length;
   // Filter broadcasts to only enabled categories
   const broadcasts=MOCK_BROADCASTS.filter(b=>!!bprefs.enabled[b.cat]);
@@ -1192,7 +1192,7 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings}) {
       {/* Tab switcher */}
       <div style={{padding:"14px 14px 0"}}>
         <div style={{display:"flex",background:C.surface,borderRadius:11,padding:3,border:`1px solid ${C.border}`,marginBottom:16}}>
-          {[["activity","🔔 Activity",unreadActivity],["broadcasts","📡 Broadcasts",unreadBroadcasts]].map(([id,label,badge])=>(
+          {[["activity","🔔 Activity",unreadActivity]].map(([id,label,badge])=>(
             <button key={id} onClick={()=>setActiveTab(id)} style={{flex:1,padding:"9px 0",border:"none",cursor:"pointer",borderRadius:9,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,transition:"all .2s",background:activeTab===id?C.accent:"transparent",color:activeTab===id?"white":C.muted,boxShadow:activeTab===id?`0 2px 10px ${C.aG}`:"none",position:"relative"}}>
               {label}
               {badge>0&&activeTab!==id&&<span style={{marginLeft:5,background:"rgba(255,255,255,.25)",borderRadius:5,padding:"1px 5px",fontSize:10}}>{badge}</span>}
@@ -1223,73 +1223,6 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings}) {
         </div>
       )}
 
-      {activeTab==="broadcasts"&&(
-        <div style={{padding:"0 14px"}}>
-          {/* Settings shortcut */}
-          <button onClick={onOpenBroadcastSettings} style={{width:"100%",background:C.card,border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 14px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,transition:"all .2s"}}>
-            <div style={{display:"flex",alignItems:"center",gap:10}}>
-              <span style={{fontSize:16}}>🎛️</span>
-              <div style={{textAlign:"left"}}>
-                <div style={{fontSize:13,fontWeight:600,color:C.text}}>Broadcast Preferences</div>
-                <div style={{fontSize:11,color:C.muted,marginTop:1}}>
-                  {Object.values(bprefs.enabled).filter(Boolean).length} categories · max {bprefs.dailyCap}/day · quiet {bprefs.quietStart}–{bprefs.quietEnd}
-                </div>
-              </div>
-            </div>
-            <span style={{color:C.muted,fontSize:14}}>→</span>
-          </button>
-
-          {broadcasts.length===0?(
-            <div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}>
-              <div style={{fontSize:36,marginBottom:12}}>📡</div>
-              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15,marginBottom:6}}>No broadcasts yet</div>
-              <div style={{fontSize:13,lineHeight:1.6,marginBottom:16}}>
-                {Object.values(bprefs.enabled).filter(Boolean).length===0
-                  ?"Enable categories in Broadcast Preferences to start receiving nearby business notifications."
-                  :"Broadcasts from nearby businesses in your selected categories will appear here."}
-              </div>
-              <Btn onClick={onOpenBroadcastSettings} style={{fontSize:13,padding:"10px 20px"}}>Set Preferences</Btn>
-            </div>
-          ):(
-            <div style={{display:"flex",flexDirection:"column",gap:9}}>
-              {broadcasts.map(b=>{
-                const cat=BCAST_CATS.find(c=>c.id===b.cat)||BCAST_CATS[0];
-                const band=distBand(b.dist);
-                return(
-                  <div key={b.id} style={{background:b.unread?`${C.accent}08`:C.card,border:`1px solid ${b.unread?C.accent+"33":C.border}`,borderRadius:14,overflow:"hidden",transition:"all .2s"}}>
-                    {/* Broadcast type label */}
-                    <div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"4px 14px",display:"flex",alignItems:"center",gap:7}}>
-                      <span style={{fontSize:10,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>📡 NEARBY BROADCAST</span>
-                      <span style={{fontSize:10,color:C.muted}}>·</span>
-                      <span style={{fontSize:10,color:cat.color||C.muted,fontWeight:600}}>{cat.icon} {cat.l}</span>
-                      <span style={{marginLeft:"auto",fontSize:10,color:band.color,fontWeight:600}}>{band.label}</span>
-                    </div>
-                    {/* Content */}
-                    <div style={{padding:"12px 14px",display:"flex",alignItems:"flex-start",gap:11}}>
-                      <div style={{width:38,height:38,borderRadius:11,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,flexShrink:0}}>{b.av}</div>
-                      <div style={{flex:1,minWidth:0}}>
-                        <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:4}}>
-                          <span style={{fontSize:13,fontWeight:600}}>@{b.user}</span>
-                          <span style={{fontSize:10,color:C.gold,background:"rgba(245,200,66,.12)",border:"1px solid rgba(245,200,66,.25)",borderRadius:4,padding:"1px 5px",fontWeight:700}}>AD</span>
-                          <span style={{fontSize:10,color:C.muted,marginLeft:"auto"}}>{b.time}</span>
-                        </div>
-                        <p style={{fontSize:13,lineHeight:1.5,color:C.text,marginBottom:10}}>{b.content}</p>
-                        <div style={{display:"flex",gap:8}}>
-                          <button style={{flex:1,background:C.aS,border:`1px solid ${C.accent}44`,borderRadius:8,padding:"8px 0",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>View Post →</button>
-                          <button style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"8px 12px",cursor:"pointer",color:C.muted,fontSize:12}}>Dismiss</button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              <div style={{textAlign:"center",padding:"8px 0",fontSize:11,color:C.muted}}>
-                Showing {broadcasts.length} of today's broadcasts · {bprefs.dailyCap} max per day
-              </div>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -1391,7 +1324,7 @@ const LEGAL = {
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time.\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
-    ["8. Deleting your account","To delete your account and your data, email tarekhelayil@hotmail.com from the address you signed up with and ask for deletion. We will confirm once it is done. An in-app delete button is planned."],
+    ["8. Deleting your account","To delete your account and your data, go to your Profile, tap Delete my account and confirm. This permanently removes your account, posts, comments and likes. If that does not work for any reason, email tarekhelayil@hotmail.com from the address you signed up with and ask for deletion. We will confirm once it is done."],
     ["9. Children","ShareMe is for people aged 16 and over. We do not knowingly collect data from anyone younger. If you believe a child under 16 has created an account, contact us and we will close it."],
     ["10. Cookies and local storage","ShareMe uses only what is needed to keep you signed in, stored in your browser or device. We do not use advertising or tracking cookies."],
     ["11. Changes to this policy","We may update this policy when the app or the law changes. We will show the new version in the app and update the date above."],
@@ -1416,7 +1349,7 @@ function LegalScreen({doc,onBack}) {
   );
 }
 
-function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[]}) {
+function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved}) {
   // Real stats, computed from the user's own posts — nothing hardcoded.
   const myName = user.name.toLowerCase().replace(/ /g,"_");
   const myPosts = posts.filter(p=>p.user===myName);
@@ -1429,11 +1362,38 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const [editing,setEditing]=useState(false);
   const [showPrivacy,setShowPrivacy]=useState(false);
   const [legal,setLegal]=useState(null);
-  const [bio,setBio]=useState("Sharing the best of my city 📍");
-  const [website,setWebsite]=useState("");
-  const [instagram,setInstagram]=useState("");
-  const [twitter,setTwitter]=useState("");
-  const [facebook,setFacebook]=useState("");
+  const [bio,setBio]=useState(profile?.bio||"");
+  const [website,setWebsite]=useState(profile?.website||"");
+  const [instagram,setInstagram]=useState(profile?.instagram||"");
+  const [twitter,setTwitter]=useState(profile?.twitter||"");
+  const [facebook,setFacebook]=useState(profile?.facebook||"");
+  const [savingProfile,setSavingProfile]=useState(false);
+  const [profileSaved,setProfileSaved]=useState(false);
+  const [profileError,setProfileError]=useState(null);
+  const [confirmDeleteAccount,setConfirmDeleteAccount]=useState(false);
+  const [deletingAccount,setDeletingAccount]=useState(false);
+  const [deleteError,setDeleteError]=useState(null);
+  useEffect(()=>{ if(!profile) return; setBio(profile.bio||""); setWebsite(profile.website||""); setInstagram(profile.instagram||""); setTwitter(profile.twitter||""); setFacebook(profile.facebook||""); },[profile]);
+  const saveProfile=async()=>{
+    if(!supabase||!user?.id) return;
+    setSavingProfile(true); setProfileError(null);
+    const {error}=await supabase.from("profiles").update({bio:bio||null,website:website||null,instagram:instagram||null,twitter:twitter||null,facebook:facebook||null}).eq("id",user.id);
+    setSavingProfile(false);
+    if(error){ console.error("save profile",error); setProfileError("Could not save your profile: "+(error.message||"please try again.")); return; }
+    setEditing(false); setProfileSaved(true); setTimeout(()=>setProfileSaved(false),2500);
+    if(onProfileSaved) onProfileSaved({bio,website,instagram,twitter,facebook});
+  };
+  const deleteAccount=async()=>{
+    if(!supabase) return;
+    setDeletingAccount(true); setDeleteError(null);
+    try{
+      const {data:{session}}=await supabase.auth.getSession();
+      const res=await fetch("https://beviaptrjwywlhwkosyz.supabase.co/functions/v1/delete-account",{method:"POST",headers:{Authorization:"Bearer "+(session?.access_token||""),apikey:supabase.supabaseKey,"Content-Type":"application/json"}});
+      if(!res.ok) throw new Error("delete failed");
+      await supabase.auth.signOut();
+    }catch(e){ console.error("delete account",e); setDeleteError("Could not delete your account. Please email tarekhelayil@hotmail.com and we will delete it for you."); }
+    setDeletingAccount(false);
+  };
   // Verification is email-based only — ShareMe never asks for ID documents.
   const [resent,setResent]=useState(false);
   const resendEmail=async()=>{
@@ -1460,7 +1420,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             <div style={{color:C.muted,fontSize:12,marginTop:2,display:"flex",alignItems:"center",gap:5}}><span>{pi[user.provider]||"👤"}</span><span>via {pl[user.provider]||"Social"}</span></div>
             <div style={{marginTop:8}}><TBadge id={tier} lg/></div>
           </div>
-          <button onClick={()=>setEditing(!editing)} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>{editing?"Done":"Edit"}</button>
+          <button onClick={()=>{editing?saveProfile():setEditing(true);}} disabled={savingProfile} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>{editing?(savingProfile?"Saving…":"Save"):"Edit"}</button>
         </div>
         {editing?(
           <div style={{display:"flex",flexDirection:"column",gap:9}}>
@@ -1469,6 +1429,8 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             <Inp placeholder="📸 Instagram handle" value={instagram} onChange={e=>setInstagram(e.target.value)}/>
             <Inp placeholder="✖ X handle" value={twitter} onChange={e=>setTwitter(e.target.value)}/>
             <Inp placeholder="🔷 Facebook URL" value={facebook} onChange={e=>setFacebook(e.target.value)}/>
+            {profileSaved&&<div style={{fontSize:11,color:C.green,marginTop:4}}>Saved ✓</div>}
+            {profileError&&<div style={{fontSize:11,color:"#ff8fa0",marginTop:4}}>{profileError}</div>}
           </div>
         ):(
           <div>
@@ -1513,32 +1475,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         <div style={{fontSize:11,color:C.muted,marginTop:6}}>Char limit per post: <span style={{color:t.color,fontWeight:600}}>{t.cl.toLocaleString()} chars</span></div>
       </div>
 
-      {/* Free to Chat toggle */}
-      <div style={{background:myStatus?`linear-gradient(135deg,rgba(61,220,132,.1),rgba(61,220,132,.05))`:`${C.card}`,border:`1px solid ${myStatus?C.green:C.border}`,borderRadius:14,padding:"14px 16px",marginBottom:14,transition:"all .3s"}}>
-        <div style={{display:"flex",alignItems:"center",gap:12}}>
-          <div style={{width:40,height:40,borderRadius:12,background:myStatus?"rgba(61,220,132,.15)":C.surface,border:`1px solid ${myStatus?C.green:C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,transition:"all .3s"}}>💬</div>
-          <div style={{flex:1}}>
-            <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,display:"flex",alignItems:"center",gap:7}}>
-              Free to Chat
-              {myStatus&&<span style={{background:"rgba(61,220,132,.15)",color:C.green,border:"1px solid rgba(61,220,132,.3)",borderRadius:4,padding:"1px 6px",fontSize:9,fontWeight:700,fontFamily:"Syne,sans-serif"}}>● ON</span>}
-            </div>
-            <div style={{color:C.muted,fontSize:12,marginTop:2,lineHeight:1.5}}>
-              {myStatus?"You're visible to nearby people. They can message you.":"Off — you won't appear on nearby people's list."}
-            </div>
-          </div>
-          {/* Toggle switch */}
-          <div onClick={onStatusToggle} style={{width:46,height:26,borderRadius:13,background:myStatus?C.green:C.border,cursor:"pointer",position:"relative",transition:"background .3s",flexShrink:0}}>
-            <div style={{position:"absolute",top:3,left:myStatus?22:3,width:20,height:20,borderRadius:"50%",background:"white",transition:"left .3s",boxShadow:"0 1px 4px rgba(0,0,0,.3)"}}/>
-          </div>
-        </div>
-        {myStatus&&(
-          <div style={{marginTop:12,paddingTop:10,borderTop:"1px solid rgba(61,220,132,.15)",display:"flex",gap:16}}>
-            <span style={{fontSize:12,color:C.muted}}>👥 {NEARBY_PEOPLE.filter(p=>p.status).length} nearby can see you</span>
-            <span style={{fontSize:12,color:C.muted}}>📍 Within {gT(tier).rl}</span>
-          </div>
-        )}
-      </div>
-
       {/* Verification — email only, no ID documents */}
       <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"14px",marginBottom:14}}>
         <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4,display:"flex",alignItems:"center",gap:7}}>
@@ -1562,6 +1498,22 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         <button onClick={()=>setLegal("privacy")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🔒 Privacy Policy</button>
       </div>
       <button onClick={()=>onTab("upgrade")} className="btn-primary" style={{width:"100%",padding:13,borderRadius:11,background:`linear-gradient(135deg,${C.accent},${C.purple})`,border:"none",color:"white",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:`0 4px 14px ${C.aG}`}}>Upgrade Plan ✦</button>
+      <div style={{display:"flex",gap:9,marginTop:10}}>
+        <button onClick={async()=>{ if(supabase) await supabase.auth.signOut(); }} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🚪 Sign out</button>
+      </div>
+      <div style={{marginTop:10}}>
+        {!confirmDeleteAccount
+          ?<button onClick={()=>setConfirmDeleteAccount(true)} style={{width:"100%",padding:12,borderRadius:11,background:"none",border:"1px solid rgba(255,77,109,.4)",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>Delete my account</button>
+          :<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:14}}>
+            <div style={{fontSize:13,fontWeight:700,marginBottom:4}}>Delete your account?</div>
+            <div style={{fontSize:12,color:C.muted,lineHeight:1.6,marginBottom:12}}>This permanently removes your account, your posts, comments and likes. This cannot be undone.</div>
+            <div style={{display:"flex",gap:9}}>
+              <button onClick={deleteAccount} disabled={deletingAccount} style={{flex:1,background:"#ff4d6d",border:"none",borderRadius:10,padding:"10px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{deletingAccount?"Deleting…":"Yes, delete it"}</button>
+              <button onClick={()=>setConfirmDeleteAccount(false)} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Cancel</button>
+            </div>
+            {deleteError&&<div style={{fontSize:11,color:"#ff8fa0",marginTop:10,lineHeight:1.5}}>{deleteError}</div>}
+          </div>}
+      </div>
     </div>
   );
 }
@@ -2324,7 +2276,7 @@ function OnboardingScreen({onDone}) {
           </div>
         ))}
       </div>
-      <Btn onClick={()=>setStep(1)} style={{width:"100%",padding:14,fontSize:15}}>Get Started →</Btn>
+      <Btn onClick={()=>onDone({...DEFAULT_BPREFS,onboarded:true})} style={{width:"100%",padding:14,fontSize:15}}>Get Started →</Btn>
       <button onClick={()=>onDone({...DEFAULT_BPREFS,onboarded:true})} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:13,marginTop:14}}>Skip for now</button>
     </div>,
 
@@ -2579,7 +2531,6 @@ export default function App() {
   });
   const [bprefs,setBprefs]=useState({...DEFAULT_BPREFS});
   const [showOnboarding,setShowOnboarding]=useState(false);
-  const [showBcastSettings,setShowBcastSettings]=useState(false);
 
   useEffect(()=>{
     if(typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("upgraded")==="1"){
@@ -2601,6 +2552,7 @@ export default function App() {
         });
         setAuthed(true);
         refreshTier(session.user.id);
+        loadProfile(session.user.id);
       }
     });
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
@@ -2614,6 +2566,7 @@ export default function App() {
         });
         setAuthed(true);
         refreshTier(session.user.id);
+        loadProfile(session.user.id);
       }else{
         setUser(null);
         setAuthed(false);
@@ -2760,6 +2713,32 @@ export default function App() {
   // Stripe webhook changes after a confirmed payment. The app never
   // grants a paid tier itself.
   const [returnedFromCheckout,setReturnedFromCheckout]=useState(false);
+  const [profile,setProfile]=useState(null);
+  // ── Settings: the profile row is the source of truth for bio, links
+  // and privacy choices — they now save to the database, not local state.
+  const loadProfile=async(uid)=>{
+    const id=uid||user?.id;
+    if(!supabase||!id)return;
+    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,show_zone,round_timestamps,personal_mode,allow_exact_pin,free_to_chat").eq("id",id).maybeSingle();
+    if(data){
+      setProfile(data);
+      setPrivacySettings({
+        defaultZone:data.default_zone||"area",
+        freeToChat:!!data.free_to_chat,
+        showZoneOnPost:data.show_zone!==false,
+        roundTimestamps:data.round_timestamps!==false,
+        personalMode:data.personal_mode!==false,
+        allowExactPin:!!data.allow_exact_pin,
+      });
+      setMyStatus(!!data.free_to_chat);
+    }
+  };
+  const savePrivacySettings=async(next)=>{
+    setPrivacySettings(next); setMyStatus(next.freeToChat);
+    if(!supabase||!user?.id)return;
+    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,show_zone:next.showZoneOnPost,round_timestamps:next.roundTimestamps,personal_mode:next.personalMode,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
+    if(error) console.error("save privacy",error);
+  };
   const refreshTier=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
@@ -2886,22 +2865,18 @@ export default function App() {
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation}/>}
             {tab==="chat"    &&<ChatTab
-              myStatus={myStatus} onStatusToggle={()=>{setMyStatus(s=>!s);setPrivacySettings(p=>({...p,freeToChat:!p.freeToChat}));}}
+              myStatus={myStatus} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               convos={convos} onOpenDM={openDM}
               groups={groups} onOpenGroup={openGroup} onCreateGroup={()=>setShowCreateGroup(true)} onDeleteGroup={deleteGroup}
               channels={channels} onOpenChannel={openChannel}
               tier={tier} user={user} onViewProfile={setViewingProfile}
             />}
-            {tab==="notifs"  &&(showBcastSettings
-              ?<BroadcastSettingsScreen bprefs={bprefs} onUpdate={setBprefs} onBack={()=>{setShowBcastSettings(false);}} tier={tier}/>
-              :<NotifsScreen bprefs={bprefs} onOpenBroadcastSettings={()=>setShowBcastSettings(true)}/>
-            )}
+            {tab==="notifs"  &&<NotifsScreen bprefs={bprefs}/>}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
             {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
-              onStatusToggle={()=>{setMyStatus(s=>!s);setPrivacySettings(p=>({...p,freeToChat:!p.freeToChat}));}}
-              privacySettings={privacySettings} onPrivacyUpdate={s=>{setPrivacySettings(s);setMyStatus(s.freeToChat);}}/>}
-            {tab==="metrics" &&<MetricsScreen tier={tier}/>}
+              onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
+              privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>setProfile(pr=>({...pr,...p}))}/>} 
           </>}
         </div>
 
