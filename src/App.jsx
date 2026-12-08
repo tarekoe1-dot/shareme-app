@@ -1146,7 +1146,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
 }
 
 // ─── MAP VIEW ─────────────────────────────────────────────────
-function MapView({posts,loc,tier,locationError,onRetryLocation}) {
+function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
   const mapRef=useRef(null);
   const mapInst=useRef(null);
   const markersRef=useRef([]);
@@ -1199,9 +1199,13 @@ function MapView({posts,loc,tier,locationError,onRetryLocation}) {
           <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
           <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist}km · ${post.time}</div>
           <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
-          <div style="margin-top:7px;font-size:10px;color:${isLocked?C.muted:C.teal}">${isLocked?"🔒 Upgrade to unlock":"◉ approx. location · tap to view"}</div>
+          <div style="margin-top:7px;font-size:10px;color:${isLocked?C.muted:C.teal}">${isLocked?"🔒 Upgrade to unlock":"◉ approx. location"}</div>
+          ${isLocked?"":`<button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>`}
         </div>`);
       const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]})}).bindPopup(pop).addTo(map);
+      // Leaflet popups are plain HTML, so the button needs a handler wired
+      // when the popup opens — without this, "tap to view" did nothing.
+      m.on("popupopen",e=>{const b=e.popup.getElement()?.querySelector("[data-view-post]"); if(b) b.onclick=()=>{ if(onOpen) onOpen(post); };});
       markersRef.current.push(m);
     });
     return()=>{if(mapInst.current){mapInst.current.remove();mapInst.current=null;}};
@@ -3028,7 +3032,11 @@ export default function App() {
     let cancelled=false;
     (async()=>{
       const t=gT(tier);
-      const {data,error}=await supabase.rpc("nearby_users",{p_lat:loc.lat,p_lng:loc.lng,p_radius_km:t.r});
+      // World tier radius is Infinity, but JSON has no Infinity: supabase-js
+      // sends null instead, and "dist <= NULL" is never true, so a World
+      // user got an empty People list and could not see anyone free to
+      // chat. Send 20,000 km (half the planet) instead — it covers everyone.
+      const {data,error}=await supabase.rpc("nearby_users",{p_lat:loc.lat,p_lng:loc.lng,p_radius_km:t.r===Infinity?20000:t.r});
       if(error||cancelled){ if(error) console.error("load nearby",error); return; }
       const list=(data||[]).map(r=>{
         const name=r.username||r.display_name||"user";
@@ -3441,7 +3449,7 @@ export default function App() {
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
             {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor}/>}
 
-            {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation}/>}
+            {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
               nearby={nearby} loc={loc} locationError={locationError} onRetryLocation={retryLocation}
               myStatus={myStatus} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
