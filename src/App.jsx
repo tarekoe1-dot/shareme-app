@@ -310,12 +310,17 @@ const CatBadge = ({id}) => { const c=gC(id); if(!id||id==="all") return null; re
 // ─── AUTH ─────────────────────────────────────────────────────
 const GIcon=()=><svg width="19" height="19" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>;
 
-function AuthScreen({onAuth}) {
-  const [mode,setMode]=useState("social");
+function AuthScreen({onAuth, initialMode, onBack}) {
+  // initialMode: null (social chooser), "login" or "signup" (straight to
+  // the email form). A shared-post visitor lands here from the public
+  // preview, so the ?post= link is preserved through sign-in: the
+  // redirect URLs below keep window.location.search, and the app opens
+  // the linked post once the session exists.
+  const [mode,setMode]=useState(initialMode==="login"||initialMode==="signup"?"email":"social");
   const [legal,setLegal]=useState(null);
   const [loading,setLoading]=useState(null);
   const [authError,setAuthError]=useState("");
-  const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState("login");
+  const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState(initialMode==="signup"?"signup":"login");
   const doSocial=async p=>{
     setAuthError("");
     setLoading(p);
@@ -327,7 +332,7 @@ function AuthScreen({onAuth}) {
     // Only Google and email sign-in are offered: Apple, Facebook and phone
     // were removed from the sign-in screen (never configured).
     const providerMap={google:"google"};
-    const redirectTo=`${window.location.origin}${window.location.pathname}`;
+    const redirectTo=`${window.location.origin}${window.location.pathname}${window.location.search}`;
     const {error}=await supabase.auth.signInWithOAuth({provider:providerMap[p],options:{redirectTo}});
     if(error){setAuthError(error.message);setLoading(null);}
   };
@@ -340,7 +345,7 @@ function AuthScreen({onAuth}) {
     try {
       const result=md==="login"
         ?await supabase.auth.signInWithPassword({email:em,password:pw})
-        :await supabase.auth.signUp({email:em,password:pw,options:{emailRedirectTo:`${window.location.origin}${window.location.pathname}`,data:{full_name:nm||em.split("@")[0]}}});
+        :await supabase.auth.signUp({email:em,password:pw,options:{emailRedirectTo:`${window.location.origin}${window.location.pathname}${window.location.search}`,data:{full_name:nm||em.split("@")[0]}}});
       if(result.error){setAuthError(result.error.message);return;}
       if(md==="signup"){
         if(result.data.session){
@@ -374,6 +379,7 @@ function AuthScreen({onAuth}) {
   return (
     <div style={{minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:`radial-gradient(ellipse at 50% -20%,rgba(255,77,109,.18) 0%,${C.bg} 60%)`}}>
       <div style={{width:"100%",maxWidth:380}}>
+        {onBack&&<button onClick={onBack} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:9,padding:"7px 12px",cursor:"pointer",color:C.muted,fontSize:12,marginBottom:18,fontFamily:"DM Sans,sans-serif"}}>← Back to post</button>}
         <div style={{textAlign:"center",marginBottom:30}}>
           <div style={{width:72,height:72,borderRadius:22,background:`linear-gradient(135deg,${C.accent},#c1121f)`,boxShadow:`0 10px 32px ${C.aG}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,margin:"0 auto 14px",animation:"fl 3s ease-in-out infinite"}}>◎</div>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:32,letterSpacing:-1.5}}>share<span style={{color:C.accent}}>me</span></div>
@@ -523,7 +529,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
   const [shared,setShared]=useState(false);
   const sharePost=async()=>{
     const r=await doShare(p);
-    if(r==="copied"){ setShared(true); setTimeout(()=>setShared(false),2000); }
+    if(r){ setShared(r); setTimeout(()=>setShared(false),2000); }
   };
   const cat=gC(p.cat);
   const toggle=()=>{setLiked(l=>!l);onLike(p.id,!liked);};
@@ -656,7 +662,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
         {/* Actions */}
         <div style={{padding:"10px 18px 14px",borderTop:`1px solid ${C.border}`,display:"flex",gap:9}}>
           <button onClick={toggle} style={{flex:1,background:liked?C.aS:C.surface,border:`1px solid ${liked?C.accent:C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:liked?C.accent:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(p);}} style={{fontWeight:700}}>{p.likes}</span></button>
-          <button onClick={sharePost} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>{shared?"✓ Copied":"↗ Share"}</button>
+          <button onClick={sharePost} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>{shared==="copied"?"✓ Link copied":shared==="shared"?"✓ Shared":"↗ Share"}</button>
         </div>
 
         {/* Comments */}
@@ -1698,16 +1704,82 @@ const timeAgo = ts => {
 };
 
 // Share a post from anywhere (feed card, world card, detail): the system
-// share sheet when available, otherwise copy the text to the clipboard.
+// share sheet when available, otherwise copy the link to the clipboard.
+// The share always carries a direct link to the post:
+// https://tarekoe1-dot.github.io/shareme-app/?post=<post id>
 // Returns "shared", "copied" or null (dismissed / unavailable).
+const postShareUrl=post=>`${window.location.origin}${window.location.pathname}?post=${post.id}`;
 const doShare=async post=>{
-  const text=(post.content||"")+(post.link?" "+post.link:"")+" — via ShareMe";
+  const url=postShareUrl(post);
+  const text=((post.content||"").slice(0,120)+(post.link?" "+post.link:"")+" — via ShareMe").trim();
   try{
-    if(navigator.share){ await navigator.share({text}); return "shared"; }
-    if(navigator.clipboard){ await navigator.clipboard.writeText(text); return "copied"; }
+    if(navigator.share){ await navigator.share({title:"ShareMe",text,url}); return "shared"; }
+    if(navigator.clipboard){ await navigator.clipboard.writeText(url); return "copied"; }
   }catch(e){ /* share sheet dismissed */ }
   return null;
 };
+
+// ─── PUBLIC POST PREVIEW ──────────────────────────────────────
+// What a visitor who is NOT signed in sees when they open a shared
+// post link (?post=<id>). Read-only: just this one post — photo, text,
+// author, category and time — plus Sign in / Create an account.
+// No feed, map, chat, other posts, likes or comments, and no way to
+// interact with the post. A missing, expired, removed or still-pending
+// post shows "This post is no longer available" with the same sign-in
+// buttons. Anon reads work because the posts/profiles policies allow
+// everyone to read approved, unexpired posts and all profiles.
+function PublicPostPreview({state, post, onSignIn}) {
+  const cat=post?gC(post.cat):null;
+  const cta=(
+    <div style={{marginTop:22}}>
+      <button onClick={()=>onSignIn&&onSignIn("login")} style={{width:"100%",padding:13,border:"none",borderRadius:12,background:C.accent,cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:9}}>Sign in</button>
+      <button onClick={()=>onSignIn&&onSignIn("signup")} style={{width:"100%",padding:13,border:`1px solid ${C.border}`,borderRadius:12,background:C.card,cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14}}>Create an account</button>
+      <div style={{textAlign:"center",color:C.muted,fontSize:12,marginTop:14,lineHeight:1.6}}>Sign in to like, comment and see more on ShareMe.</div>
+    </div>
+  );
+  return (
+    <div style={{minHeight:"100dvh",background:C.bg,display:"flex",justifyContent:"center"}}>
+      <div style={{width:"100%",maxWidth:480,padding:"18px 16px 40px"}}>
+        <div style={{textAlign:"center",padding:"10px 0 20px"}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:24,letterSpacing:-1}}>share<span style={{color:C.accent}}>me</span></div>
+          <div style={{color:C.muted,fontSize:12,marginTop:4}}>Someone shared a post with you</div>
+        </div>
+        {state==="loading"&&<div style={{textAlign:"center",color:C.muted,fontSize:13,padding:"40px 0"}}>Loading post…</div>}
+        {state==="gone"&&(
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:"34px 20px",textAlign:"center"}}>
+            <div style={{fontSize:40,marginBottom:12}}>◎</div>
+            <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18,marginBottom:6}}>This post is no longer available</div>
+            <div style={{color:C.muted,fontSize:13,lineHeight:1.6}}>It may have expired or been removed.</div>
+            {cta}
+          </div>
+        )}
+        {state==="ready"&&post&&(
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
+            <div style={{padding:"13px 14px 10px",display:"flex",alignItems:"center",gap:10}}>
+              <Av av={post.av} avatar={post.avatar} style={{width:40,height:40,borderRadius:12,flexShrink:0,background:`linear-gradient(135deg,${cat?.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}/>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:14,fontWeight:600}}>@{post.user}</div>
+                <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2}}><span style={{color:C.muted,fontSize:11}}>{post.time}</span><CatBadge id={post.cat}/></div>
+              </div>
+            </div>
+            {post.img&&<div style={{margin:"0 14px 12px",borderRadius:14,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",maxHeight:300,objectFit:"cover"}}/></div>}
+            <div style={{padding:"0 16px 14px"}}>
+              <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{post.content}</p>
+              {post.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"1px 7px",fontSize:10,color:C.muted,marginRight:4,marginBottom:4}}>#{t}</span>)}
+              {post.link&&<a href={post.link} target="_blank" rel="noopener noreferrer" style={{display:"flex",alignItems:"center",gap:8,marginTop:8,padding:"10px 13px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,color:C.accent,fontSize:13,textDecoration:"none"}}>🔗 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flex:1}}>{post.link}</span></a>}
+              <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0 2px",borderTop:`1px solid ${C.border}`}}>
+                <span style={{fontSize:12,color:C.muted}}>👁 {post.views||0}</span>
+                <span style={{fontSize:12,color:C.muted}}>❤️ {post.likes||0}</span>
+                <span style={{fontSize:12,color:C.muted}}>💬 {post.comments?.length||0}</span>
+              </div>
+            </div>
+          </div>
+        )}
+        {state==="ready"&&post&&cta}
+      </div>
+    </div>
+  );
+}
 
 // ─── MODERATION SCREEN ────────────────────────────────────────
 // Admin-only: review reported posts, dismiss the report or remove the post.
@@ -2854,6 +2926,14 @@ export default function App() {
   const [postsLoading,setPostsLoading]=useState(true);
   const [showCreate,setSC]=useState(false);
   const [detail,setDetail]=useState(null);
+  // Deep link (?post=<id>) from a shared link. The id is read once at
+  // load and kept in the URL, so a refresh re-opens the same post and
+  // the param survives the sign-in redirect (see AuthScreen).
+  const [deepPostId]=useState(()=>{ try{ return new URLSearchParams(window.location.search).get("post"); }catch(e){ return null; } });
+  const [deepPost,setDeepPost]=useState(null); // mapped post object for the deep link, or null
+  const [deepPostState,setDeepPostState]=useState(deepPostId?"loading":"none"); // "none" | "loading" | "ready" | "gone"
+  const [previewAuth,setPreviewAuth]=useState(null); // null | "login" | "signup" — AuthScreen opened from the public preview
+  const deepOpenedRef=useRef(false); // auto-open the linked post once per load, so closing it does not re-open it
   const [likersFor,setLikersFor]=useState(null);
   const [loc,setLoc]=useState(null);
   const [locationError,setLocationError]=useState(false);
@@ -2912,6 +2992,7 @@ export default function App() {
     setNotifs([]); setUnread(0); setMsgUnread(0);
     setNearby([]); setLoc(null); setLocationError(false);
     setDetail(null); setLikersFor(null); setViewingProfile(null);
+    deepOpenedRef.current=false; // a later sign-in may land on the linked post again
     setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false);
     setActiveChat(null); setTab("feed");
     setMyStatus(false);
@@ -3040,6 +3121,34 @@ export default function App() {
     })();
     return ()=>{ cancelled = true; };
   },[authed]);
+
+  // ── Deep link (?post=<id>) ────────────────────────────────────
+  // Fetch that one post directly, with no sign-in required: the posts
+  // policy lets everyone read approved, unexpired posts, and profiles
+  // are readable by everyone, so this works for a logged-out visitor
+  // too. A post that is not found, expired, removed or still pending
+  // (invisible to anyone but its author) comes back as "gone".
+  const loadDeepPost=async()=>{
+    if(!deepPostId||!supabase){ setDeepPost(null); setDeepPostState("gone"); return; }
+    setDeepPostState("loading");
+    const {data:row,error}=await supabase.from("posts").select("*").eq("id",deepPostId).maybeSingle();
+    if(error||!row){ if(error) console.error("load shared post",error); setDeepPost(null); setDeepPostState("gone"); return; }
+    const isMine=user?.id&&row.user_id===user.id;
+    const expired=row.expires_at&&Date.parse(row.expires_at)<=Date.now();
+    if((row.moderation_status!=="approved"&&!isMine)||expired){ setDeepPost(null); setDeepPostState("gone"); return; }
+    const {data:prof}=await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").eq("id",row.user_id).maybeSingle();
+    const profilesById=prof?{[prof.id]:prof}:{};
+    const {data:cmts}=await supabase.from("comments").select("*").eq("post_id",row.id).order("created_at",{ascending:true});
+    const {data:likes}=await supabase.from("post_likes").select("post_id,user_id").eq("post_id",row.id);
+    const commentsByPost={[row.id]:cmts||[]};
+    const likesByPost={[row.id]:likes||[]};
+    setDeepPost(mapDbPost(row,profilesById,commentsByPost,likesByPost));
+    setDeepPostState("ready");
+  };
+  useEffect(()=>{ if(deepPostId) loadDeepPost(); },[deepPostId]);
+  // Signing in can make a post visible that the anonymous read could
+  // not see (your own still-pending post): re-check once signed in.
+  useEffect(()=>{ if(deepPostId&&authed&&deepPostState==="gone") loadDeepPost(); },[authed]);
 
   // Distances are baked into posts when they load, but posts load before
   // the GPS fix arrives, so every dist is null ("Unknown") and never
@@ -3280,6 +3389,7 @@ export default function App() {
   const sharePost=async post=>{
     const r=await doShare(post);
     if(r==="copied") showToast("Link copied ✓");
+    else if(r==="shared") showToast("Link shared ✓");
   };
 
   // Opening a post counts as a view (server-side increment, one per open).
@@ -3292,6 +3402,16 @@ export default function App() {
     setPosts(ps=>ps.map(p=>p.id===post.id?{...p,views:(p.views||0)+1}:p));
     setDetail(d=>d&&d.id===post.id?{...d,views:(d.views||0)+1}:d);
   };
+
+  // Deep link: once signed in (and past first-run onboarding), land on
+  // the linked post's detail. Once per load only — closing the detail
+  // must not re-open it, and the ?post= param stays in the URL so a
+  // refresh still lands on the post.
+  useEffect(()=>{
+    if(!deepPostId||deepPostState!=="ready"||!deepPost||!authed||showOnboarding||deepOpenedRef.current) return;
+    deepOpenedRef.current=true;
+    openDetail(deepPost);
+  },[deepPostState,authed,showOnboarding]);
 
   // Real alerts: a like, comment or DM writes a row for the recipient, so
   // the Alerts tab shows it. Never notify yourself.
@@ -3586,7 +3706,17 @@ export default function App() {
   // then vanishes on its own a moment later when a stored session is
   // recovered/refreshed — which reads as the form closing by itself.
   if(!authReady) return <><GS/><div style={{minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",background:C.bg,color:C.muted,fontSize:13}}>Loading…</div></>;
-  if(!authed) return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/></>;
+  // Not signed in: a shared-post link (?post=<id>) shows just that one
+  // post as a public preview — never the feed, map, chat or other posts.
+  // Signing in from the preview keeps ?post= in the URL, so the
+  // deep-link effect above opens the post once the session exists.
+  if(!authed){
+    if(deepPostId){
+      if(previewAuth) return <><GS/><AuthScreen initialMode={previewAuth} onBack={()=>setPreviewAuth(null)} onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/></>;
+      return <><GS/><PublicPostPreview state={deepPostState} post={deepPost} onSignIn={m=>setPreviewAuth(m)}/></>;
+    }
+    return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/></>;
+  }
   if(showOnboarding) return <><GS/><OnboardingScreen onDone={p=>{setBprefs(p);setShowOnboarding(false);}}/></>;
 
   // Determine if we're showing an active chat/group/channel thread
