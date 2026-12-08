@@ -1039,8 +1039,13 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
 }
 
 // ─── CREATE MODAL ─────────────────────────────────────────────
-function CreateModal({onPost,onClose,tier,sharesUsed}) {
+function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
   const t=gT(tier);
+  // Burst protection, same as the feed banner: while the user is still
+  // inside the wait window the Share button stays disabled and shows
+  // when the next share is available, so a post is never silently
+  // dropped (the modal used to close and the text was lost).
+  const burst=canPost(lastPostTime, t.burstMins);
   const [type,setType]=useState("text");
   const [cat,setCat]=useState("community");
   const [text,setText]=useState("");
@@ -1075,7 +1080,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
   };
 
   const submit=()=>{
-    if(!text.trim()||limitReached||charsLeft<0)return;
+    if(!text.trim()||limitReached||charsLeft<0||!burst.ok)return;
     // No separate YouTube type any more: a Link post with a YouTube URL
     // embeds and plays inside ShareMe, any other link must be a real
     // http(s) URL and asks before opening.
@@ -1238,7 +1243,13 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
             </div>
           </div>
         )}
-        <Btn onClick={submit} disabled={limitReached||!text.trim()||charsLeft<0} style={{width:"100%",padding:12}}>Share Now ◎</Btn>
+        {!burst.ok&&(
+          <div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"9px 13px",display:"flex",alignItems:"center",gap:9,marginBottom:10}}>
+            <span style={{fontSize:15}}>⏱</span>
+            <span style={{fontSize:12,color:C.orange}}>Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b> · keeps the feed fresh for everyone</span>
+          </div>
+        )}
+        <Btn onClick={submit} disabled={limitReached||!burst.ok||!text.trim()||charsLeft<0} style={{width:"100%",padding:12}}>Share Now ◎</Btn>
       </div>
     </div>
   );
@@ -4180,7 +4191,7 @@ export default function App() {
           })}
         </div>}
       </div>
-      {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed}/>}
+      {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor}/>}
