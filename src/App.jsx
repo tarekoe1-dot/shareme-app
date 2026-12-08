@@ -1071,13 +1071,13 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   // Exact spot needs the City tier AND the "Exact pin" switch on in
   // Privacy settings — the switch used to do nothing, so exact was
   // offered to every City+ user whether they had allowed it or not.
-  // Starting zone: Personal account mode on means Area; off means the
-  // user's Default post location anchor. Falls back to Area whenever
-  // the preferred zone is not available (e.g. exact switched off).
+  // Starting zone: the user's Default post location anchor. Falls back
+  // to Area whenever the preferred zone is not available (e.g. exact
+  // switched off).
   const exactAllowed=privacy?.allowExactPin===true;
   const zoneAvailable=z=>TI[z.minTier]<=TI[tier]&&(z.id!=="exact"||exactAllowed);
   const availableZones=LOC_ZONES.filter(zoneAvailable);
-  const preferredZone=(privacy?.personalMode!==false)?"area":(privacy?.defaultZone||"area");
+  const preferredZone=privacy?.defaultZone||"area";
   const [locZone,setLocZone]=useState(availableZones.some(z=>z.id===preferredZone)?preferredZone:(availableZones[0]?.id||"area"));
   const [showZonePicker,setShowZonePicker]=useState(false);
   const [notifyNearby,setNotifyNearby]=useState(false);
@@ -2180,10 +2180,6 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
         desc="When on, you appear in nearby people's Chat tab. Turn off to be completely invisible while still browsing."
         value={settings.freeToChat} onChange={save("freeToChat")}/>
 
-      <Row icon="👤" title="Personal account mode"
-        desc="On: new posts start on the broad Area zone. Off: they start on your Default post location anchor above. You can still change the zone each time you post."
-        value={settings.personalMode} onChange={save("personalMode")}/>
-
       <Row icon="⚠️" title="Exact pin (City tier and above)"
         desc="Lets you choose Exact spot when posting, so the pin drops precisely where you post instead of being blurred to the area. Needs the City tier or above, and this switch on."
         value={settings.allowExactPin && TI[tier]>=TI["city"]}
@@ -3221,7 +3217,7 @@ export default function App() {
   // Privacy — ghost by default
   const [privacySettings,setPrivacySettings]=useState({
     defaultZone:"area", freeToChat:false,
-    personalMode:true, allowExactPin:false,
+    allowExactPin:false,
   });
   const [bprefs,setBprefs]=useState({...DEFAULT_BPREFS});
   const [showOnboarding,setShowOnboarding]=useState(false);
@@ -3250,7 +3246,7 @@ export default function App() {
     setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false); setShowCreateChannel(false);
     setActiveChat(null); setTab("feed");
     setMyStatus(false);
-    setPrivacySettings({defaultZone:"area",freeToChat:false,personalMode:true,allowExactPin:false});
+    setPrivacySettings({defaultZone:"area",freeToChat:false,allowExactPin:false});
     setBprefs({...DEFAULT_BPREFS});
     setOpenReportCount(0); setExportState(null); setUpConf(null); setToast(null); setPostError(null); setReturnedFromCheckout(false);
   };
@@ -3586,13 +3582,12 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,personal_mode,allow_exact_pin,free_to_chat,is_admin,avatar_url").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url").eq("id",id).maybeSingle();
     if(data){
       setProfile(data);
       setPrivacySettings({
         defaultZone:data.default_zone||"area",
         freeToChat:!!data.free_to_chat,
-        personalMode:data.personal_mode!==false,
         allowExactPin:!!data.allow_exact_pin,
       });
       setMyStatus(!!data.free_to_chat);
@@ -3601,7 +3596,7 @@ export default function App() {
   const savePrivacySettings=async(next)=>{
     setPrivacySettings(next); setMyStatus(next.freeToChat);
     if(!supabase||!user?.id)return;
-    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,personal_mode:next.personalMode,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
+    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
     if(error) console.error("save privacy",error);
   };
   const refreshTier=async(uid)=>{
