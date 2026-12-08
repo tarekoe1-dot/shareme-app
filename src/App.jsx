@@ -3041,6 +3041,19 @@ export default function App() {
     return ()=>{ cancelled = true; };
   },[authed]);
 
+  // Distances are baked into posts when they load, but posts load before
+  // the GPS fix arrives, so every dist is null ("Unknown") and never
+  // updates — even after the location comes in. Recompute them from the
+  // stored coordinates whenever the viewer's location arrives or changes.
+  useEffect(()=>{
+    if(!loc) return;
+    setPosts(ps=>ps.map(p=>{
+      if(p.lat==null||p.lng==null) return p;
+      const d=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,p.lat,p.lng)*10)/10);
+      return d===p.dist ? p : {...p,dist:d};
+    }));
+  },[loc]);
+
 
   // Ask for the device location on sign-in, and re-ask every 5 minutes
   // while signed in, so last_seen stays fresh and a permission granted
