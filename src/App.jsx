@@ -737,7 +737,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,onRetryLocation}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -802,6 +802,12 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
   return (
     <div style={{padding:"12px 0 100px"}}>
+      {/* No location: distances show as Unknown with no explanation, so say so and offer a retry */}
+      {locationError&&<div style={{margin:"0 13px 12px",background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.35)",borderRadius:11,padding:"10px 13px",display:"flex",alignItems:"center",gap:10}}>
+        <span style={{fontSize:15}}>📍</span>
+        <span style={{flex:1,fontSize:12,color:C.muted,lineHeight:1.5}}>Location unavailable, so distances show as Unknown. <span style={{color:C.text}}>Allow location for this site, then tap Retry.</span></span>
+        <button onClick={onRetryLocation} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:8,color:C.text,padding:"7px 12px",fontWeight:700,fontSize:12,cursor:"pointer",flexShrink:0}}>Retry</button>
+      </div>}
       {/* Feed tab switcher */}
       <div style={{padding:"0 13px 12px"}}>
         <div style={{display:"flex",background:C.surface,borderRadius:12,padding:3,border:`1px solid ${C.border}`}}>
@@ -3043,9 +3049,20 @@ export default function App() {
     if(!authed) return;
     const ask=()=>{
       if(!navigator.geolocation){ setLoc(null); setLocationError(true); return; }
+      // High-accuracy GPS first; indoors that fix often takes longer
+      // than the timeout, so fall back to a fast low-accuracy fix
+      // (wifi/cell) instead of leaving the user with no location and
+      // every distance "Unknown". A rough fix is plenty for kilometre
+      // distances. If permission is denied both calls fail at once.
       navigator.geolocation.getCurrentPosition(
         p=>{ setLoc({lat:p.coords.latitude,lng:p.coords.longitude}); setLocationError(false); },
-        ()=>{ setLoc(null); setLocationError(true); },
+        ()=>{
+          navigator.geolocation.getCurrentPosition(
+            p=>{ setLoc({lat:p.coords.latitude,lng:p.coords.longitude}); setLocationError(false); },
+            ()=>{ setLoc(null); setLocationError(true); },
+            {enableHighAccuracy:false,timeout:15000,maximumAge:60000}
+          );
+        },
         {enableHighAccuracy:true,timeout:8000}
       );
     };
@@ -3500,7 +3517,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} onRetryLocation={retryLocation}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
