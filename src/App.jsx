@@ -19,7 +19,7 @@ const TIERS = [
   { id:"city",      name:"City",       price:"$6.99",  pn:"/month",  r:50,      rl:"50 km",       scope:"City",         scopeDesc:"Your city and surroundings",    ds:100,  cl:600,  maxDur:168,   burstMins:5,  color:"#ff4d6d", cs:"rgba(255,77,109,.12)",  icon:"⬡", zoom:10, tagline:"Own your city",         features:["100 shares/day","600 chars/post","City radius","Posts last 7 days","Exact pins 📍","City badge 🏙️"], hot:true },
   { id:"country",   name:"Region",     price:"$14.99", pn:"/month",  r:500,     rl:"500 km",      scope:"Region",       scopeDesc:"Your country or region",        ds:500,  cl:1000, maxDur:720,   burstMins:3,  color:"#f5c842", cs:"rgba(245,200,66,.12)",  icon:"◈", zoom:6,  tagline:"Rule your region",      features:["500 shares/day","1,000 chars/post","Region radius","Posts last 30 days","Exact pins 📍"] },
   { id:"continent", name:"Continent",  price:"$29.99", pn:"/month",  r:5000,    rl:"5,000 km",    scope:"Continent",    scopeDesc:"Across your continent",         ds:2000, cl:2000, maxDur:720,   burstMins:2,  color:"#ff8c42", cs:"rgba(255,140,66,.12)",  icon:"◬", zoom:4,  tagline:"Across the continent",  features:["2,000 shares/day","2,000 chars/post","Continent radius","Posts last 30 days","Exact pins 📍"] },
-  { id:"world",     name:"World",      price:"$59.99", pn:"/month",  r:Infinity,rl:"Unlimited",   scope:"World",        scopeDesc:"Everywhere, no limits",         ds:Infinity, cl:5000, maxDur:Infinity, burstMins:1, color:"#ff42d4", cs:"rgba(255,66,212,.12)", icon:"✦", zoom:2, tagline:"No limits. Everywhere.", features:["Unlimited shares","5,000 chars/post","Global reach","Posts stay permanently","Exact locations"] },
+  { id:"world",     name:"World",      price:"$59.99", pn:"/month",  r:Infinity,rl:"Unlimited",   scope:"World",        scopeDesc:"Everywhere, no limits",         ds:Infinity, cl:5000, maxDur:Infinity, burstMins:1, color:"#ff42d4", cs:"rgba(255,66,212,.12)", icon:"✦", zoom:2, tagline:"No limits. Everywhere.", features:["Unlimited shares","5,000 chars/post","Global reach","Posts last up to 30 days","Exact locations"] },
 ];
 const TI = Object.fromEntries(TIERS.map((t,i)=>[t.id,i]));
 const gT = id => TIERS.find(t=>t.id===id)||TIERS[0];
@@ -92,14 +92,22 @@ const CAT_DEFAULT_DUR = {
   community: 24,
 };
 
-// Get available duration options for a tier+category combo
+// Get available duration options for a tier+category combo.
+// The cap is the smaller of the category cap and the tier cap, and
+// Permanent is only offered when the cap itself is unlimited — it
+// used to be offered to every World user whatever the category, so
+// a food special (capped at 24h, "never run stale") could be made
+// permanent. No category cap is unlimited, so Permanent no longer
+// appears in the picker; older permanent posts still display as such.
 const availDurations = (tierId, catId) => {
   const t = gT(tierId);
   const catMax = CAT_MAX_DUR[catId] || 24;
   const tierMax = t.maxDur;
   const cap = Math.min(catMax, tierMax === Infinity ? Infinity : tierMax);
-  return DUR_OPTIONS.filter(d => d.h !== Infinity ? d.h <= cap : tierMax === Infinity);
+  return DUR_OPTIONS.filter(d => d.h === Infinity ? cap === Infinity : d.h <= cap);
 };
+// Human label for a duration in hours, for upgrade nudges.
+const durLabel = h => h === Infinity ? "permanently" : (DUR_OPTIONS.find(d=>d.h===h)?.label || `${h} hours`);
 
 // Get smart default duration for a tier+category
 const defaultDuration = (tierId, catId) => {
@@ -173,6 +181,7 @@ const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.dist!=nul
 // ─── CATEGORIES ──────────────────────────────────────────────
 const CATS = [
   {id:"all",   l:"All",     icon:"◉",  color:C.muted},
+  {id:"community", l:"Community", icon:"👥", color:"#9d8cff"},
   {id:"food",  l:"Food",    icon:"🍽️", color:"#ff8c42"},
   {id:"events",l:"Events",  icon:"🎉", color:"#ff4d6d"},
   {id:"music", l:"Music",   icon:"🎵", color:"#7b2fff"},
@@ -1087,7 +1096,13 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   const [durH,setDurH]=useState(()=>defaultDuration(tier,cat));
   const durOptions=availDurations(tier,cat);
   const catMaxDur=CAT_MAX_DUR[cat]||24;
-  const showNudge=!gT(tier).maxDur===Infinity&&catMaxDur>gT(tier).maxDur; // category wants longer than tier allows
+  // Upgrade nudge, for every category that can outlive this tier (the
+  // old showNudge helper was dead — `!x===Infinity` is always false —
+  // and the old banner only covered Jobs/Retail/Music for Free users).
+  // Names the next tier up and what it unlocks.
+  const tierMax=gT(tier).maxDur;
+  const nextTier=TIERS[TI[tier]+1];
+  const showDurNudge=catMaxDur>tierMax&&tierMax!==Infinity&&nextTier&&nextTier.maxDur>tierMax;
 
   const handleFile=e=>{
     const f=e.target.files[0];
@@ -1133,7 +1148,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
         <div style={{marginBottom:12}}>
           <div style={{fontSize:11,color:C.muted,marginBottom:6,fontWeight:600}}>CATEGORY</div>
           <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
-            {CATS.filter(c=>c.id!=="all").map(c=><button key={c.id} onClick={()=>{setCat(c.id);setDurH(defaultDuration(tier,c.id));}} style={{padding:"4px 9px",borderRadius:16,cursor:"pointer",border:`1px solid ${cat===c.id?c.color:C.border}`,background:cat===c.id?`${c.color}18`:C.surface,color:cat===c.id?c.color:C.muted,fontSize:10,fontWeight:600,transition:"all .15s"}}>{c.icon} {c.l}</button>)}
+            {CATS.filter(c=>c.id!=="all").map(c=><button key={c.id} onClick={()=>{setCat(c.id);setDurH(prev=>{const opts=availDurations(tier,c.id).map(d=>d.h);return opts.includes(prev)?prev:defaultDuration(tier,c.id);});}} style={{padding:"4px 9px",borderRadius:16,cursor:"pointer",border:`1px solid ${cat===c.id?c.color:C.border}`,background:cat===c.id?`${c.color}18`:C.surface,color:cat===c.id?c.color:C.muted,fontSize:10,fontWeight:600,transition:"all .15s"}}>{c.icon} {c.l}</button>)}
           </div>
         </div>
         {/* Photo upload */}
@@ -1221,12 +1236,12 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
         {/* ── POST DURATION ──────────────────────────────────── */}
         <div style={{marginBottom:14}}>
           <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>⏱ POST DURATION</div>
-          {/* Category nudge for free users */}
-          {(cat==="jobs"||cat==="retail"||cat==="music")&&gT(tier).maxDur===24&&(
+          {/* Upgrade nudge when this category can outlive the tier */}
+          {showDurNudge&&(
             <div style={{background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.25)",borderRadius:9,padding:"9px 12px",marginBottom:9,display:"flex",gap:8,alignItems:"flex-start"}}>
               <span style={{fontSize:13,flexShrink:0}}>💡</span>
               <div style={{fontSize:11,color:C.gold,lineHeight:1.5}}>
-                <b>{CATS.find(c=>c.id===cat)?.l}</b> posts typically need more than 24 hours. Upgrade to Local+ to keep this post active for up to 3 days.
+                <b>{CATS.find(c=>c.id===cat)?.l}</b> posts typically need more than {durLabel(tierMax)}. Upgrade to {nextTier.name} to keep this post active for up to {durLabel(nextTier.maxDur)}.
               </div>
             </div>
           )}
