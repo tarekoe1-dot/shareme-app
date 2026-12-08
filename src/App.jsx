@@ -24,6 +24,10 @@ const TIERS = [
 const TI = Object.fromEntries(TIERS.map((t,i)=>[t.id,i]));
 const gT = id => TIERS.find(t=>t.id===id)||TIERS[0];
 
+// Escape text before it goes into HTML (map popups) — post author names and
+// content come from other users, so they must never be injected raw.
+const escH = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
 // ─── STRIPE PAYMENT LINKS (test mode) ──────────────────────────
 // Real Stripe Checkout. Tapping upgrade opens the link in a new tab;
 // the tier itself is only ever granted by the stripe-webhook Edge
@@ -1076,9 +1080,9 @@ function MapView({posts,loc,tier,locationError,onRetryLocation}) {
       if(!isLocked)el.addEventListener("mouseleave",()=>{el.style.transform="scale(1)";});
       const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4]}).setContent(`
         <div style="padding:11px 13px;font-family:'DM Sans',sans-serif">
-          <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${post.user}</div>
+          <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
           <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist}km · ${post.time}</div>
-          <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${post.content}</div>
+          <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
           <div style="margin-top:7px;font-size:10px;color:${isLocked?C.muted:C.teal}">${isLocked?"🔒 Upgrade to unlock":"◉ approx. location · tap to view"}</div>
         </div>`);
       const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]})}).bindPopup(pop).addTo(map);
