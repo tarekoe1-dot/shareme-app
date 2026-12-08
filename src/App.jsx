@@ -873,11 +873,22 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
     });
   };
 
+  // Search matches post text, author, and EVERY tag on the post, not
+  // just the first one (tags were never checked before, so only a tag
+  // word that also appeared in the text would ever match). A leading
+  // "#" in the query is ignored, so "#food" and "food" both work.
+  const searchQ=search.trim().toLowerCase().replace(/^#/,"");
+  const matchesSearch=p=>{
+    if(!searchQ) return true;
+    if((p.content||"").toLowerCase().includes(searchQ)) return true;
+    if((p.user||"").toLowerCase().includes(searchQ)) return true;
+    return (p.tags||[]).some(t=>(t||"").toLowerCase().replace(/^#/,"").includes(searchQ));
+  };
+
   const nearbyFiltered = applyUserCap(
     visible.filter(p=>{
       if(cat!=="all"&&p.cat!==cat) return false;
-      if(search&&!p.content.toLowerCase().includes(search.toLowerCase())&&
-         !p.user.toLowerCase().includes(search.toLowerCase())) return false;
+      if(!matchesSearch(p)) return false;
       return true;
     }).sort((a,b)=>a.dist-b.dist)
   );
@@ -894,8 +905,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   useEffect(()=>{ setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id)); },[worldKey]);
   const worldFiltered = applyUserCap(worldOrder.map(id=>worldLive.find(p=>p.id===id)).filter(Boolean).filter(p=>{
     if(cat!=="all"&&p.cat!==cat) return false;
-    if(search&&!p.content.toLowerCase().includes(search.toLowerCase())&&
-       !p.user.toLowerCase().includes(search.toLowerCase())) return false;
+    if(!matchesSearch(p)) return false;
     return true;
   }));
   const reshuffleWorld=()=>setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id));
@@ -990,8 +1000,6 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
               <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers}/>
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
-            {/* Refresh nudge at bottom */}
-            <button onClick={reshuffleWorld} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 0",cursor:"pointer",color:C.muted,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginTop:4}}>↺ Load new posts from around the world</button>
           </div>
         </>
       )}
@@ -1088,7 +1096,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
       if(!safeHttpUrl(link)){ setLinkErr("Enter a valid link starting with http:// or https://"); return; }
     }
     const tagArr=tags.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
-    onPost({type,cat,content:text,link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+    onPost({type,cat,content:text,link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
     onClose();
   };
 
@@ -1236,7 +1244,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
             <span style={{fontSize:18,flexShrink:0}}>📡</span>
             <div style={{flex:1}}>
               <div style={{fontSize:13,fontWeight:600,color:notifyNearby?C.gold:C.text}}>Notify nearby people</div>
-              <div style={{fontSize:11,color:C.muted,marginTop:2,lineHeight:1.5}}>Broadcast to Free/Local users in your anchor zone who opted into this category. Max once per recipient per 24h.</div>
+              <div style={{fontSize:11,color:C.muted,marginTop:2,lineHeight:1.5}}>Alert people near this post, within about 500 m of where you post, so they see it even if they are not scrolling. Max once per person per 24h.</div>
             </div>
             <div onClick={()=>setNotifyNearby(n=>!n)} style={{width:44,height:26,borderRadius:13,background:notifyNearby?C.gold:C.border,cursor:"pointer",position:"relative",transition:"background .25s",flexShrink:0}}>
               <div style={{position:"absolute",top:3,left:notifyNearby?20:3,width:20,height:20,borderRadius:"50%",background:"white",transition:"left .25s",boxShadow:"0 1px 4px rgba(0,0,0,.3)"}}/>
@@ -1292,14 +1300,19 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       // their author was last seen, so they still have a pin.
       const reach=post.reachKm ?? zoneKm(post.locZone);
       if((post.dist||0)>reach) return; // beyond the poster's reach
-      // Pin sits where the post was made (plus the small privacy offset),
-      // so it stays put when the viewer moves. Posts with no location
-      // anywhere fall back to the viewer's location plus the offset.
+      // Pin sits where the post was made, so it stays put when the viewer
+      // moves. Posts with no location anywhere fall back to the viewer's
+      // location plus the offset. "Area" posts get the small privacy
+      // offset, so the pin is blurred to the neighbourhood; an "Exact
+      // spot" post (City tier and above, chosen when posting) drops the
+      // pin precisely where it was made, with no offset — until now the
+      // offset was applied to every post, so Exact spot did nothing.
+      const isExact=post.locZone==="exact";
       const off=pinOffset(post.id);
       const baseLat=post.lat!=null?post.lat:loc.lat;
       const baseLng=post.lng!=null?post.lng:loc.lng;
-      const lat=baseLat+off.dLat;
-      const lng=baseLng+off.dLng;
+      const lat=baseLat+(isExact?0:off.dLat);
+      const lng=baseLng+(isExact?0:off.dLng);
       const cat=gC(post.cat);
       const color=cat.color||C.accent;
       const size=13;
@@ -1312,7 +1325,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
           <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
           <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
           <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
-          <div style="margin-top:7px;font-size:10px;color:${C.teal}">◉ approx. location</div>
+          <div style="margin-top:7px;font-size:10px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
           <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
         </div>`);
       const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]})}).bindPopup(pop).addTo(map);
@@ -3534,7 +3547,7 @@ export default function App() {
       try{
         const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{post_id:dbId}});
         const decision=mod?.decision;
-        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); }
+        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby) notifyNearbyUsers({postId:dbId,lat:loc?.lat??null,lng:loc?.lng??null,cat:p.cat,content:p.content}); }
         else if(decision==="rejected"){
           setPosts(ps=>ps.filter(x=>x.id!==dbId));
           await supabase.from("posts").delete().eq("id",dbId);
@@ -3660,6 +3673,42 @@ export default function App() {
     const {error}=await supabase.from("notifications").insert({user_id:recipientId,actor_id:user.id,type,post_id:postId||null,content});
     if(error) console.error("notify",error);
   };
+  // "Notify nearby people" (composer toggle, City tier and above). Only
+  // runs once the post is approved live, so a held or rejected post
+  // never alerts anyone. Recipients: people whose last known location
+  // is within about 500 m of where the post was made, seen in the last
+  // 24h, not the poster, not blocked by the poster, and not already
+  // alerted by this poster in the last 24h (max once per person per
+  // day). There is no per-category opt-in setting in the app, so the
+  // alert goes to people nearby regardless of category, and the toggle
+  // text says so. Tapping the alert opens the post (openNotif handles
+  // any notification type that carries a post_id).
+  const notifyNearbyUsers=async({postId,lat,lng,cat,content})=>{
+    if(!supabase||!user?.id||lat==null||lng==null) return;
+    if(TI[tier]<TI["city"]) return;
+    try{
+      const since=new Date(Date.now()-24*3600*1000).toISOString();
+      const {data:recent}=await supabase.from("notifications").select("user_id").eq("actor_id",user.id).eq("type","nearby_post").gte("created_at",since);
+      const alreadyNotified=new Set((recent||[]).map(r=>r.user_id));
+      const {data:profs}=await supabase.from("profiles").select("id,last_lat,last_lng,last_seen").not("last_lat","is",null).not("last_lng","is",null).limit(500);
+      const now=Date.now();
+      const recipients=(profs||[]).filter(pr=>{
+        if(pr.id===user.id) return false;
+        if(alreadyNotified.has(pr.id)) return false;
+        if(blockedIds&&blockedIds.has(pr.id)) return false;
+        if(pr.last_seen&&now-Date.parse(pr.last_seen)>24*3600*1000) return false;
+        const d=haversineKm(lat,lng,pr.last_lat,pr.last_lng);
+        return d!=null&&d<=0.5;
+      }).slice(0,50);
+      if(!recipients.length) return;
+      const catLabel=(CATS.find(c=>c.id===cat)?.l)||"community";
+      const snippet=(content||"").slice(0,80);
+      const rows=recipients.map(pr=>({user_id:pr.id,actor_id:user.id,type:"nearby_post",post_id:postId,content:`${user.name} shared nearby in ${catLabel}: ${snippet}`}));
+      const {error}=await supabase.from("notifications").insert(rows);
+      if(error) console.error("notify nearby",error);
+      else showToast(`Notified ${rows.length} ${rows.length===1?"person":"people"} nearby ✓`);
+    }catch(e){ console.error("notify nearby",e); }
+  };
   const loadNotifs=async()=>{
     if(!supabase||!user?.id) return;
     const {data,error}=await supabase.from("notifications").select("id,actor_id,type,post_id,content,is_read,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(50);
@@ -3670,7 +3719,7 @@ export default function App() {
       const {data:profs}=await supabase.from("profiles").select("id,username,display_name").in("id",actorIds);
       names=Object.fromEntries((profs||[]).map(p=>[p.id,p.username||p.display_name||"Someone"]));
     }
-    const icons={like:"❤️",comment:"💬",message:"✉️"};
+    const icons={like:"❤️",comment:"💬",message:"✉️",nearby_post:"📢"};
     const list=(data||[]).map(n=>({id:n.id,icon:icons[n.type]||"🔔",
       text:n.content||`${names[n.actor_id]||"Someone"} ${n.type==="like"?"liked your post":n.type==="comment"?"commented on your post":"sent you a message"}`,
       time:timeAgo(n.created_at),unread:!n.is_read,type:n.type,postId:n.post_id,actorId:n.actor_id}));
