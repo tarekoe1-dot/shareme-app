@@ -147,8 +147,10 @@ const LOC_ZONES = [
   { id:"exact",  label:"Exact spot",   desc:"Pin drops precisely here",             icon:"📍", minTier:"city" },
 ];
 // Reach (km) of the zones posts could be made with before the rebuild —
-// only a fallback for old posts with no stored reach_km.
-const OLD_ZONE_KM = { exact:0, area:0.5, local:5, city:50, region:500, global:Infinity };
+// only a fallback for old posts with no stored reach_km. Exact is 0.5,
+// not 0: exact is pin precision, not reach, and 0 made an old exact
+// post invisible in the feed and on the map (matches the SQL backfill).
+const OLD_ZONE_KM = { exact:0.5, area:0.5, local:5, city:50, region:500, global:Infinity };
 const zoneKm = id => OLD_ZONE_KM[id] ?? 0.5;
 const gZ = id => LOC_ZONES.find(z=>z.id===id) || LOC_ZONES[0]; // default = area
 
@@ -1047,7 +1049,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
 }
 
 // ─── CREATE MODAL ─────────────────────────────────────────────
-function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
+function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   const t=gT(tier);
   // Burst protection, same as the feed banner: while the user is still
   // inside the wait window the Share button stays disabled and shows
@@ -1065,10 +1067,18 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
   const limitReached=t.ds!==Infinity&&sharesUsed>=t.ds;
   const charsLeft=t.cl-text.length;
 
-  // Default zone: personal = "area", businesses might prefer "exact"
-  // Only zones whose minTier ≤ current tier are selectable
-  const availableZones=LOC_ZONES.filter(z=>TI[z.minTier]<=TI[tier]);
-  const [locZone,setLocZone]=useState(availableZones[0]?.id||"area");
+  // Which zones can be picked, and which one the composer starts on.
+  // Exact spot needs the City tier AND the "Exact pin" switch on in
+  // Privacy settings — the switch used to do nothing, so exact was
+  // offered to every City+ user whether they had allowed it or not.
+  // Starting zone: Personal account mode on means Area; off means the
+  // user's Default post location anchor. Falls back to Area whenever
+  // the preferred zone is not available (e.g. exact switched off).
+  const exactAllowed=privacy?.allowExactPin===true;
+  const zoneAvailable=z=>TI[z.minTier]<=TI[tier]&&(z.id!=="exact"||exactAllowed);
+  const availableZones=LOC_ZONES.filter(zoneAvailable);
+  const preferredZone=(privacy?.personalMode!==false)?"area":(privacy?.defaultZone||"area");
+  const [locZone,setLocZone]=useState(availableZones.some(z=>z.id===preferredZone)?preferredZone:(availableZones[0]?.id||"area"));
   const [showZonePicker,setShowZonePicker]=useState(false);
   const [notifyNearby,setNotifyNearby]=useState(false);
   const zone=gZ(locZone);
@@ -1174,7 +1184,9 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
           {showZonePicker&&(
             <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,marginTop:6,overflow:"hidden"}}>
               {LOC_ZONES.map(z=>{
-                const available=TI[z.minTier]<=TI[tier];
+                const tierOk=TI[z.minTier]<=TI[tier];
+                const blockedByPrivacy=z.id==="exact"&&!exactAllowed;
+                const available=tierOk&&!blockedByPrivacy;
                 const tierNeeded=gT(z.minTier);
                 const isSelected=locZone===z.id;
                 return(
@@ -1185,11 +1197,11 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime}) {
                     <span style={{fontSize:18,width:24,textAlign:"center",flexShrink:0}}>{z.icon}</span>
                     <div style={{flex:1,minWidth:0}}>
                       <div style={{fontSize:13,fontWeight:600,color:isSelected?C.teal:C.text}}>{z.label}</div>
-                      <div style={{fontSize:11,color:C.muted}}>{z.desc}</div>
+                      <div style={{fontSize:11,color:C.muted}}>{blockedByPrivacy?"Turn on Exact pin in Privacy settings to use this.":z.desc}</div>
                     </div>
                     {!available&&(
                       <span style={{fontSize:10,color:tierNeeded.color,background:tierNeeded.cs,border:`1px solid ${tierNeeded.color}44`,borderRadius:5,padding:"1px 7px",fontWeight:700,fontFamily:"Syne,sans-serif",flexShrink:0}}>
-                        {tierNeeded.icon} {tierNeeded.name}+
+                        {blockedByPrivacy?"Privacy off":`${tierNeeded.icon} ${tierNeeded.name}+`}
                       </span>
                     )}
                     {isSelected&&available&&<span style={{color:C.teal,fontSize:14,flexShrink:0}}>✓</span>}
@@ -1303,16 +1315,22 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       // Pin sits where the post was made, so it stays put when the viewer
       // moves. Posts with no location anywhere fall back to the viewer's
       // location plus the offset. "Area" posts get the small privacy
-      // offset, so the pin is blurred to the neighbourhood; an "Exact
+      // offset, so the pin is blurred to the neighbourhood. An "Exact
       // spot" post (City tier and above, chosen when posting) drops the
-      // pin precisely where it was made, with no offset — until now the
-      // offset was applied to every post, so Exact spot did nothing.
+      // pin where it was made — but with no offset at all, several exact
+      // posts made at the same place land on the exact same pixel, under
+      // each other and under the green "You" dot (which sits at the
+      // viewer's own location), so they looked missing from the map.
+      // Exact pins therefore get a tiny deterministic nudge of a few
+      // metres — enough to separate same-spot pins so each can be
+      // tapped, while staying exact for any practical purpose.
       const isExact=post.locZone==="exact";
-      const off=pinOffset(post.id);
+      const fullOff=pinOffset(post.id);
+      const off=isExact?{dLat:fullOff.dLat*0.05,dLng:fullOff.dLng*0.05}:fullOff;
       const baseLat=post.lat!=null?post.lat:loc.lat;
       const baseLng=post.lng!=null?post.lng:loc.lng;
-      const lat=baseLat+(isExact?0:off.dLat);
-      const lng=baseLng+(isExact?0:off.dLng);
+      const lat=baseLat+off.dLat;
+      const lng=baseLng+off.dLng;
       const cat=gC(post.cat);
       const color=cat.color||C.accent;
       const size=13;
@@ -1328,7 +1346,9 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
           <div style="margin-top:7px;font-size:10px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
           <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
         </div>`);
-      const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]})}).bindPopup(pop).addTo(map);
+      // Post pins sit above the green "You" dot (zIndexOffset 1000), so a
+      // pin at the viewer's own location is never hidden under it.
+      const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]}),zIndexOffset:1100}).bindPopup(pop).addTo(map);
       // Leaflet popups are plain HTML, so the button needs a handler wired
       // when the popup opens — without this, "tap to view" did nothing.
       m.on("popupopen",e=>{const b=e.popup.getElement()?.querySelector("[data-view-post]"); if(b) b.onclick=()=>{ if(onOpen) onOpen(post); };});
@@ -2169,11 +2189,11 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
         value={settings.roundTimestamps} onChange={save("roundTimestamps")}/>
 
       <Row icon="👤" title="Personal account mode"
-        desc="Posts default to broad location zones. Businesses may want this off for precise venue pinning."
+        desc="On: new posts start on the broad Area zone. Off: they start on your Default post location anchor above. You can still change the zone each time you post."
         value={settings.personalMode} onChange={save("personalMode")}/>
 
-      <Row icon="⚠️" title="Exact pin (City Mayor+)"
-        desc="Allow your post to be pinned to an exact spot on the map. Only available on City Mayor tier and above."
+      <Row icon="⚠️" title="Exact pin (City tier and above)"
+        desc="Lets you choose Exact spot when posting, so the pin drops precisely where you post instead of being blurred to the area. Needs the City tier or above, and this switch on."
         value={settings.allowExactPin && TI[tier]>=TI["city"]}
         onChange={v=>{if(TI[tier]<TI["city"])return;save("allowExactPin")(v);}}
         warn="Exact pins reveal a specific location. Consider whether this is safe for personal posts."/>
@@ -4240,7 +4260,7 @@ export default function App() {
           })}
         </div>}
       </div>
-      {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime}/>}
+      {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor}/>}
