@@ -808,10 +808,10 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
   return (
     <div style={{padding:"12px 0 100px"}}>
-      {/* No location: distances show as Unknown with no explanation, so say so and offer a retry */}
+      {/* No location: explain why distances show as Unknown, so the user knows what to enable */}
       {locationError&&<div style={{margin:"0 13px 12px",background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.35)",borderRadius:11,padding:"10px 13px",display:"flex",alignItems:"center",gap:10}}>
         <span style={{fontSize:15}}>📍</span>
-        <span style={{flex:1,fontSize:12,color:C.muted,lineHeight:1.5}}>Location unavailable, so distances show as Unknown. <span style={{color:C.text}}>Allow location for this site, then tap Retry.</span></span>
+        <span style={{flex:1,fontSize:12,color:C.muted,lineHeight:1.5}}>Distances need your location. ShareMe works out how far a post is from you, so without it, it can only show Unknown. Turn location on for ShareMe, then tap Retry. Your exact position is never shown to other people, only the distance.</span>
         <button onClick={onRetryLocation} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:8,color:C.text,padding:"7px 12px",fontWeight:700,fontSize:12,cursor:"pointer",flexShrink:0}}>Retry</button>
       </div>}
       {/* Feed tab switcher */}
@@ -1216,7 +1216,8 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
         {locationError?(
           <>
             <div style={{fontSize:28}}>📍</div>
-            <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15}}>Location unavailable</div>
+            <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15}}>The map needs your location.</div>
+            <div style={{color:C.muted,fontSize:12,lineHeight:1.6,maxWidth:280,textAlign:"center"}}>ShareMe cannot place you, or the posts around you, without it. Turn location on for ShareMe, then tap Retry.</div>
             <button type="button" onClick={onRetryLocation} style={{border:`1px solid ${C.accent}`,borderRadius:8,background:C.aS,color:C.text,padding:"9px 16px",fontWeight:700,cursor:"pointer"}}>Retry</button>
           </>
         ):(
@@ -2268,7 +2269,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
             {myStatus&&!loc&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
               <div style={{fontSize:24,marginBottom:8}}>📍</div>
               <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>Location is off</div>
-              <div style={{color:C.muted,fontSize:12,lineHeight:1.6,marginBottom:10}}>ShareMe can't see where you are, so nobody nearby can appear — even with Free to Chat on. Allow location for this site in your browser settings, then retry.</div>
+              <div style={{color:C.muted,fontSize:12,lineHeight:1.6,marginBottom:10}}>ShareMe needs your location to show people near you. Turn location on for ShareMe, then tap Retry.</div>
               <button onClick={onRetryLocation} style={{background:C.accent,border:"none",borderRadius:8,padding:"8px 16px",color:"white",fontSize:12,fontWeight:700,cursor:"pointer"}}>Retry location</button>
             </div>}
             {myStatus&&loc&&nearby.length===0&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
