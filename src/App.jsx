@@ -24,6 +24,19 @@ const TIERS = [
 const TI = Object.fromEntries(TIERS.map((t,i)=>[t.id,i]));
 const gT = id => TIERS.find(t=>t.id===id)||TIERS[0];
 
+// ─── STRIPE PAYMENT LINKS (test mode) ──────────────────────────
+// Real Stripe Checkout. Tapping upgrade opens the link in a new tab;
+// the tier itself is only ever granted by the stripe-webhook Edge
+// Function after Stripe confirms payment — the app never sets a paid
+// tier on its own. client_reference_id ties the payment to the user.
+const PAYMENT_LINKS = {
+  local:     "https://buy.stripe.com/test_8x2dRadUk97k2Cf3Nv0kE00",
+  city:      "https://buy.stripe.com/test_00w4gAdUkgzM7Wz6ZH0kE01",
+  country:   "https://buy.stripe.com/test_14AcN64jK0AOfp1gAh0kE02",
+  continent: "https://buy.stripe.com/test_fZu14o17y3N06Sv5VD0kE03",
+  world:     "https://buy.stripe.com/test_9B65kEcQgerE4Kn83L0kE04",
+};
+
 // ─── POST DURATION SYSTEM ─────────────────────────────────────
 // Duration options in hours — each tier sees options up to its maxDur
 const DUR_OPTIONS = [
@@ -363,9 +376,9 @@ function AuthScreen({onAuth}) {
 }
 
 // ─── CHECKOUT MODAL ───────────────────────────────────────────
-// Payments are NOT live yet. This modal only explains that — it never
+// Boosts are NOT live yet. This modal only explains that — it never
 // collects card details and never pretends a payment succeeded.
-// Real Stripe Checkout replaces this in a later step.
+// Tier upgrades use real Stripe Payment Links instead (see PAYMENT_LINKS).
 function Checkout({item,onClose}) {
   return (
     <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:400,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
@@ -1267,9 +1280,9 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings}) {
 }
 
 // ─── UPGRADE SCREEN ───────────────────────────────────────────
-function UpgradeScreen({tier,onSelect}) {
+function UpgradeScreen({tier,user,onRefreshTier}) {
   const [sel,setSel]=useState(null);
-  const [checkout,setCheckout]=useState(null);
+  const [pendingTier,setPendingTier]=useState(null);
   const ci=TI[tier]||0;
   const rings=[{label:"1km",r:14,tid:"free"},{label:"5km",r:24,tid:"local"},{label:"50km",r:35,tid:"city"},{label:"500km",r:46,tid:"country"},{label:"5Kkm",r:57,tid:"continent"},{label:"🌍",r:68,tid:"world"}];
   return (
@@ -1315,14 +1328,24 @@ function UpgradeScreen({tier,onSelect}) {
                 </div>
               </div>
               {(isSel||isCur)&&<div style={{display:"flex",flexDirection:"column",gap:5,marginBottom:12,borderTop:`1px solid ${t.color}22`,paddingTop:12}}>{t.features.map(f=><div key={f} style={{fontSize:12,color:C.muted,display:"flex",alignItems:"flex-start",gap:8}}><span style={{color:t.color,flexShrink:0,marginTop:1}}>✓</span>{f}</div>)}</div>}
-              {!isCur&&!isPast&&<button onClick={e=>{e.stopPropagation();setCheckout({name:`ShareMe ${t.name}`,desc:`${t.rl} radius · ${t.ds===Infinity?"Unlimited":t.ds+" shares"}/day`,price:t.price,msg:`Welcome to ${t.name}! Your new radius is ${t.rl}.`,features:t.features});}}
+              {!isCur&&!isPast&&<button onClick={e=>{e.stopPropagation();const base=PAYMENT_LINKS[t.id];if(!base)return;const q=new URLSearchParams();if(user?.id)q.set("client_reference_id",user.id);if(user?.email)q.set("prefilled_email",user.email);window.open(base+"?"+q.toString(),"_blank","noopener");setPendingTier(t);}}
                 style={{width:"100%",padding:"10px 0",border:"none",borderRadius:10,cursor:"pointer",background:isSel?t.color:t.cs,color:isSel?"#08080e":t.color,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",boxShadow:isSel?`0 4px 16px ${t.color}55`:""}}>{isSel?"Confirm Upgrade →":`Upgrade to ${t.name}`}</button>}
               {isCur&&<div style={{textAlign:"center",color:t.color,fontSize:12,fontWeight:600,fontFamily:"Syne,sans-serif",padding:"5px 0"}}>✓ Your current plan</div>}
             </div>
           );
         })}
       </div>
-      {checkout&&<Checkout item={checkout} onClose={()=>setCheckout(null)} onOk={()=>{const t=TIERS.find(t=>t.price===checkout.price);if(t)onSelect(t.id);}}/>}
+      {pendingTier&&<div className="mb" onClick={()=>setPendingTier(null)} style={{position:"fixed",inset:0,zIndex:400,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+        <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:34}}>
+          <div style={{textAlign:"center",padding:"10px 0 16px"}}>
+            <div style={{fontSize:40,marginBottom:10}}>💳</div>
+            <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:19,marginBottom:5}}>Checkout opened</div>
+            <div style={{color:C.muted,fontSize:13,lineHeight:1.6}}>Finish your {pendingTier.name} payment ({pendingTier.price}/month) on Stripe's secure page. Your card details are only entered there, never in ShareMe.<br/>Once paid, your tier switches on automatically.</div>
+          </div>
+          <Btn onClick={async()=>{if(onRefreshTier)await onRefreshTier();setPendingTier(null);}} style={{width:"100%",padding:12}}>I've paid — check my tier</Btn>
+          <div onClick={()=>setPendingTier(null)} style={{textAlign:"center",color:C.muted,fontSize:12,marginTop:12,cursor:"pointer"}}>Not yet — close</div>
+        </div>
+      </div>}
     </div>
   );
 }
@@ -1339,7 +1362,7 @@ const LEGAL = {
     ["3. Your account","You are responsible for keeping your sign-in details safe and for everything done through your account. Tell us straight away if you believe your account has been used without your permission. We may suspend or close accounts that break these terms."],
     ["4. What you share","You are responsible for what you post. You must not share anything illegal, misleading, or harmful, including hate speech, harassment, threats, explicit sexual content involving anyone under 18, spam, scams, or content that infringes someone else's rights.\n\nYou keep ownership of what you post. By posting, you give ShareMe a licence to display it to other users as the app is designed to do, for as long as the post is live."],
     ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin on a tier that allows it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
-    ["6. Subscriptions and payments","Some features are paid. Payments are not yet switched on: nothing in the app currently takes money from you, and the upgrade screens say so. When payments go live, they will be processed securely by Stripe, and you will see the price, billing period and renewal terms before you pay.\n\nPaid subscriptions renew automatically until you cancel. You can cancel at any time and keep access until the end of the period you have paid for. Refunds follow EU consumer law."],
+    ["6. Subscriptions and payments","Some features are paid. Payments are processed securely by Stripe: you pay on Stripe's own checkout page, never by typing card details into ShareMe, and you will see the price, billing period and renewal terms before you pay.\n\nPaid subscriptions renew automatically until you cancel. You can cancel at any time and keep access until the end of the period you have paid for. Refunds follow EU consumer law."],
     ["7. Content moderation","We may remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
     ["8. Availability and liability","ShareMe is provided as it is. We work to keep it running, but we do not guarantee it will always be available or error free. Nothing in these terms limits rights you have under EU or Greek consumer law that cannot be limited."],
     ["9. Changes to these terms","We may update these terms when the app or the law changes. We will show the new version in the app and update the date above. Continuing to use ShareMe after a change means you accept the updated terms."],
@@ -1349,7 +1372,7 @@ const LEGAL = {
     ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
     ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google, Apple, Facebook or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used on your device to find what is nearby. Only the location zone you select when posting is stored. Your live position is never sent to other users.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
     ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
-    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, and Stripe to process payments once payments are switched on. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
+    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, and Stripe to process payments. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time.\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
@@ -2544,6 +2567,12 @@ export default function App() {
   const [showBcastSettings,setShowBcastSettings]=useState(false);
 
   useEffect(()=>{
+    if(typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("upgraded")==="1"){
+      window.history.replaceState({},"",window.location.pathname);
+      setReturnedFromCheckout(true);
+    }
+  },[]);
+  useEffect(()=>{
     if(!supabase)return;
     supabase.auth.getSession().then(({data})=>{
       const session=data.session;
@@ -2556,6 +2585,7 @@ export default function App() {
           provider:session.user.app_metadata?.provider||"email",
         });
         setAuthed(true);
+        refreshTier(session.user.id);
       }
     });
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
@@ -2568,6 +2598,7 @@ export default function App() {
           provider:session.user.app_metadata?.provider||"email",
         });
         setAuthed(true);
+        refreshTier(session.user.id);
       }else{
         setUser(null);
         setAuthed(false);
@@ -2710,7 +2741,19 @@ export default function App() {
     setPosts(ps=>[{id:dbId,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:0,nO:0,img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
     setSU(s=>s+1); setLastPostTime(Date.now());
   };
-  const selectTier=id=>{setTier(id);setUpConf(id);setTimeout(()=>setUpConf(null),3000);};
+  // ── Step 4: the paid tier comes from profiles.tier, which only the
+  // Stripe webhook changes after a confirmed payment. The app never
+  // grants a paid tier itself.
+  const [returnedFromCheckout,setReturnedFromCheckout]=useState(false);
+  const refreshTier=async(uid)=>{
+    const id=uid||user?.id;
+    if(!supabase||!id)return;
+    const {data}=await supabase.from("profiles").select("tier").eq("id",id).maybeSingle();
+    if(data?.tier&&TI[data.tier]!==undefined&&data.tier!==tier){
+      setTier(data.tier);
+      if(data.tier!=="free"&&returnedFromCheckout){setUpConf(data.tier);setTimeout(()=>setUpConf(null),4000);}
+    }
+  };
 
   // DM handlers
   const openDM=(person,existingConvo)=>{
@@ -2824,7 +2867,7 @@ export default function App() {
               :<NotifsScreen bprefs={bprefs} onOpenBroadcastSettings={()=>setShowBcastSettings(true)}/>
             )}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
-            {tab==="upgrade" &&<UpgradeScreen tier={tier} onSelect={selectTier}/>}
+            {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
               onStatusToggle={()=>{setMyStatus(s=>!s);setPrivacySettings(p=>({...p,freeToChat:!p.freeToChat}));}}
               privacySettings={privacySettings} onPrivacyUpdate={s=>{setPrivacySettings(s);setMyStatus(s.freeToChat);}}/>}
