@@ -724,7 +724,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
         </div>
-        <span style={{background:`rgba(${post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist}km</span>
+        <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global":"Unknown")}</span>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
@@ -1208,7 +1208,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4]}).setContent(`
         <div style="padding:11px 13px;font-family:'DM Sans',sans-serif">
           <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
-          <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist}km · ${post.time}</div>
+          <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
           <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
           <div style="margin-top:7px;font-size:10px;color:${isLocked?C.muted:C.teal}">${isLocked?"🔒 Upgrade to unlock":"◉ approx. location"}</div>
           ${isLocked?"":`<button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>`}
@@ -2014,7 +2014,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
   const totalComments = userPosts.reduce((a,p)=>a+(p.comments?.length||0),0);
   const totalViews = userPosts.reduce((a,p)=>a+p.views,0);
 
-  const band = distBand(profileUser.dist||0);
+  const band = profileUser.dist!=null ? distBand(profileUser.dist) : null;
   const canMsg = !isMe && myStatus && profileUser.status;
   const inRange = (profileUser.dist||0) < (gT(profileUser.tier||"free").r||1);
 
@@ -2074,7 +2074,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
           {/* Distance + status */}
           {!isMe&&(
             <div style={{display:"flex",alignItems:"center",gap:9,padding:"10px 0",borderTop:`1px solid ${C.border}`}}>
-              <span style={{fontSize:12,color:band.color,fontWeight:600}}>{band.label}</span>
+              <span style={{fontSize:12,color:band?band.color:C.muted,fontWeight:600}}>{band?band.label:"Distance unknown"}</span>
               <span style={{color:C.border}}>·</span>
               {profileUser.status
                 ?<span style={{fontSize:12,color:C.green}}>● Free to Chat</span>
@@ -2967,7 +2967,7 @@ export default function App() {
       lat: row.lat ?? null, lng: row.lng ?? null,
       locZone: row.loc_zone || "area", // the reach the poster chose (area/local/city/region/global)
       reachKm: row.reach_km ?? (gZ(row.loc_zone || "area").km ?? 0.5), // how far this post reaches (stored at creation)
-      dist: (row.lat!=null&&row.lng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,row.lat,row.lng)*10)/10) : pinDistKm(row.id),
+      dist: (row.lat!=null&&row.lng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,row.lat,row.lng)*10)/10) : null, // no stored location (or no viewer location): show unknown, never a fake 0.1 km
       time: timeAgo(row.created_at),
       likes: (likesByPost[row.id] || []).length,
       likedByMe: (likesByPost[row.id] || []).some(l => l.user_id === user?.id),
@@ -3123,7 +3123,7 @@ export default function App() {
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,reachKm,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: loc ? 0 : null,reachKm,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
     // Automatic content check (server-side, Sightengine): the post starts
     // hidden (pending) and only goes live when the check clears it.
     if(savedInDb){
