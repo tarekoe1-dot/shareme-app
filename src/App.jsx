@@ -188,11 +188,14 @@ const INIT_POSTS = []; // Real data comes from Supabase in step 2 — no demo da
 const WORLD_POSTS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // Weighted random shuffle — higher engagement = slightly higher chance of appearing
-const worldFeedShuffle = () => {
-  const scored = WORLD_POSTS.map(p => ({
+// Takes the list to shuffle (real posts for the World feed); defaults to the
+// old demo list, which is empty now.
+const worldFeedShuffle = (list) => {
+  const arr = list || WORLD_POSTS;
+  const scored = arr.map(p => ({
     ...p,
     // weight: base random + small engagement bonus (capped so it doesn't dominate)
-    _w: Math.random() + Math.min(p.likes / 5000, 0.3)
+    _w: Math.random() + Math.min((p.likes || 0) / 5000, 0.3)
   }));
   return scored.sort((a,b) => b._w - a._w).map(({_w,...p}) => p);
 };
@@ -749,7 +752,6 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
-  const [worldPosts,setWorldPosts]=useState(()=>worldFeedShuffle());
   const t=gT(tier);
 
   // ── Nearby feed logic ──────────────────────────────────────
@@ -786,12 +788,24 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   );
 
   // ── World feed logic ───────────────────────────────────────
-  const worldFiltered = worldPosts.filter(p=>{
+  // The World tab shows real approved posts from everywhere, with no
+  // radius limit — that is what the tab is for. It used to shuffle the
+  // old demo list, which is empty, so no real post ever appeared here.
+  // Same moderation and per-user rules as Nearby. The order is kept in
+  // state (a list of ids) so likes and approvals do not reshuffle the
+  // feed under the user; it rebuilds only when the visible set changes,
+  // or when Refresh is tapped.
+  const worldLive = live.filter(p=>p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
+  const [worldOrder,setWorldOrder]=useState([]);
+  const worldKey = worldLive.map(p=>p.id).join(",");
+  useEffect(()=>{ setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id)); },[worldKey]);
+  const worldFiltered = applyUserCap(worldOrder.map(id=>worldLive.find(p=>p.id===id)).filter(Boolean).filter(p=>{
     if(cat!=="all"&&p.cat!==cat) return false;
     if(search&&!p.content.toLowerCase().includes(search.toLowerCase())&&
        !p.user.toLowerCase().includes(search.toLowerCase())) return false;
     return true;
-  });
+  }));
+  const reshuffleWorld=()=>setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id));
 
   const burst=canPost(lastPostTime, t.burstMins);
 
@@ -879,7 +893,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
           {/* World feed header */}
           <div style={{margin:"0 13px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span style={{color:C.muted,fontSize:12}}><span style={{color:C.teal,fontWeight:600}}>🌍 Global stream</span> · weighted by engagement</span>
-            <button onClick={()=>setWorldPosts(worldFeedShuffle())} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"3px 10px",cursor:"pointer",color:C.muted,fontSize:11,display:"flex",alignItems:"center",gap:5}}>↺ Refresh</button>
+            <button onClick={reshuffleWorld} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"3px 10px",cursor:"pointer",color:C.muted,fontSize:11,display:"flex",alignItems:"center",gap:5}}>↺ Refresh</button>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {worldFiltered.map(p=>(
@@ -887,7 +901,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
             {/* Refresh nudge at bottom */}
-            <button onClick={()=>setWorldPosts(worldFeedShuffle())} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 0",cursor:"pointer",color:C.muted,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginTop:4}}>↺ Load new posts from around the world</button>
+            <button onClick={reshuffleWorld} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 0",cursor:"pointer",color:C.muted,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginTop:4}}>↺ Load new posts from around the world</button>
           </div>
         </>
       )}
@@ -910,8 +924,8 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
           <div style={{fontSize:13,fontWeight:600}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
         </div>
-        {/* Country instead of distance */}
-        <span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>
+        {/* Country instead of distance — real posts have no country yet, so show nothing there */}
+        {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
