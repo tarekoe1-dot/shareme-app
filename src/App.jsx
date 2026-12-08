@@ -138,32 +138,10 @@ const BOOSTS = [
 // ─── POSTS ───────────────────────────────────────────────────
 const NOW = Date.now();
 const hrs = h => h === Infinity ? null : NOW + h * 3600000;
-const INIT_POSTS = [
-  {id:1, user:"la_trattoria",av:"LT",type:"photo",cat:"food",   isAd:true,  durH:24,  expiresAt:hrs(18),  content:"🍝 Tonight: Truffle Rigatoni + free house wine! Book your table now →", img:"https://picsum.photos/seed/pasta88/600/400",  dist:0.1,time:"5m ago", likes:67, lO:.0009,nO:.0011,reach:.8, views:312, tags:["dinner","offer"],  boosted:true, comments:[{id:101,user:"maya_r",av:"MR",text:"Going tonight!",time:"3m ago",likes:4}]},
-  {id:2, user:"alex_k",     av:"AK",type:"photo",cat:"community",isAd:false, durH:24,  expiresAt:hrs(13),  content:"Found insane street art around the corner 🎨 Artist took 3 weeks.",       img:"https://picsum.photos/seed/art1/600/400",     dist:0.3,time:"11m ago",likes:34, lO:.0021,nO:-.0013,reach:.6,views:142, tags:["art"],           comments:[{id:201,user:"jono_w",av:"JW",text:"Which street?",time:"8m ago",likes:2}]},
-  {id:3, user:"warehouse_live",av:"WL",type:"link",cat:"music", isAd:true,  durH:72,  expiresAt:hrs(60),  content:"🎸 Live music TONIGHT — free entry before 9pm! Doors 7pm.",               link:"https://example.com",                         dist:0.7,time:"28m ago",likes:89, lO:-.0018,nO:.0022,reach:.9,views:534, tags:["livemusic"],    comments:[]},
-  {id:4, user:"techcorp",   av:"TC",type:"text",cat:"jobs",     isAd:true,  durH:168, expiresAt:hrs(150), content:"💼 Hiring! Senior React Dev — remote-friendly, great package. DM us.",     dist:.5, time:"1h ago",  likes:23, lO:.0015,nO:.0008,reach:.5,views:201, tags:["hiring","tech"],comments:[]},
-  {id:5, user:"priya_s",    av:"PS",type:"photo",cat:"community",isAd:false, durH:24,  expiresAt:hrs(1.5), content:"Sunset from my rooftop 🌇 Golden hour lasted 4 minutes.",                   img:"https://picsum.photos/seed/sunset99/600/400", dist:.9, time:"1h ago",  likes:201,lO:.0031,nO:.0028,reach:1,  views:534, tags:["sunset"],        comments:[{id:401,user:"alex_k",av:"AK",text:"Stunning 😍",time:"55m ago",likes:8}]},
-  {id:6, user:"nike_store", av:"NK",type:"photo",cat:"retail",  isAd:true,  durH:72,  expiresAt:hrs(48),  content:"🔥 Flash Sale — 30% OFF all running gear this weekend!",                   img:"https://picsum.photos/seed/shoes77/600/400",  dist:1.8,time:"45m ago",likes:112,lO:-.0032,nO:-.0019,reach:1.8,views:890, tags:["sale"],         minT:"local",  comments:[]},
-  {id:7, user:"city_fc",    av:"CF",type:"text",cat:"sports",   isAd:true,  durH:48,  expiresAt:hrs(36),  content:"⚽ MATCH DAY! City FC vs United — 7pm. Get tickets →",                     dist:3.2,time:"3h ago",  likes:445,lO:.004,nO:-.003,reach:3.2, views:2100,tags:["football"],    minT:"city",   comments:[]},
-  {id:8, user:"global_news",av:"GN",type:"text",cat:"events",   isAd:true,  durH:168, expiresAt:hrs(100), content:"🌍 World Summit happening 400km away — live stream link inside.",           dist:400,time:"1h ago",  likes:2400,lO:.3,nO:.2,reach:400,views:88000,tags:["news","world"], minT:"country", comments:[]},
-];
+const INIT_POSTS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // ─── WORLD FEED POSTS (mock — global, randomised) ────────────
-const WORLD_POSTS = [
-  {id:"w1", user:"tokyo_eats",     av:"TE", type:"photo", cat:"food",    country:"🇯🇵 Tokyo",     content:"Ramen at 2am hits different 🍜 This spot has been open since 1978.",           img:"https://picsum.photos/seed/ramen11/600/400",  likes:1204, views:8400, comments:[], time:"14m ago", tags:["ramen","tokyo"],   isAd:false, expiresAt:hrs(20)},
-  {id:"w2", user:"nyc_jobs",       av:"NJ", type:"text",  cat:"jobs",    country:"🇺🇸 New York",   content:"💼 Remote Frontend Engineer needed. $120-160k. React/TypeScript. DM open.",    likes:342,  views:2100, comments:[], time:"1h ago",  tags:["remote","react"],  isAd:true,  expiresAt:hrs(140)},
-  {id:"w3", user:"london_live",    av:"LL", type:"link",  cat:"music",   country:"🇬🇧 London",    content:"🎸 Sold out show tonight but we just dropped 20 more tickets. Go go go!",       link:"https://example.com", likes:891, views:5600, comments:[], time:"22m ago", tags:["gigs","london"],  isAd:true,  expiresAt:hrs(8)},
-  {id:"w4", user:"paris_style",    av:"PS", type:"photo", cat:"retail",  country:"🇫🇷 Paris",     content:"New collection dropped today 🧥 Sustainable fabrics, local designers only.",   img:"https://picsum.photos/seed/paris44/600/400",  likes:567,  views:3200, comments:[], time:"3h ago",  tags:["fashion","paris"], isAd:true,  expiresAt:hrs(60)},
-  {id:"w5", user:"sydney_surfer",  av:"SS", type:"photo", cat:"community",country:"🇦🇺 Sydney",   content:"Dawn patrol 🌊 6am Bondi, nobody out. Worth every alarm.",                     img:"https://picsum.photos/seed/surf55/600/400",   likes:2341, views:14000,comments:[], time:"4h ago",  tags:["surf","bondi"],    isAd:false, expiresAt:hrs(20)},
-  {id:"w6", user:"berlin_events",  av:"BE", type:"text",  cat:"events",  country:"🇩🇪 Berlin",    content:"🎉 Techno festival this weekend. 48h non-stop. Lineup dropped — it's insane.",  likes:1893, views:11000,comments:[], time:"2h ago",  tags:["techno","berlin"], isAd:true,  expiresAt:hrs(72)},
-  {id:"w7", user:"dubai_food",     av:"DF", type:"photo", cat:"food",    country:"🇦🇪 Dubai",     content:"Iftar spread tonight at the restaurant 🌙 Walk-ins welcome until 10pm.",        img:"https://picsum.photos/seed/dubai77/600/400",  likes:445,  views:2900, comments:[], time:"35m ago", tags:["iftar","dubai"],   isAd:true,  expiresAt:hrs(12)},
-  {id:"w8", user:"seoul_startup",  av:"SK", type:"text",  cat:"jobs",    country:"🇰🇷 Seoul",     content:"💼 Looking for a co-founder. AI/ML background. Equity-based. Serious inquiries only.", likes:234, views:1800, comments:[], time:"5h ago", tags:["startup","cofounder"], isAd:false, expiresAt:hrs(160)},
-  {id:"w9", user:"cape_town_art",  av:"CA", type:"photo", cat:"events",  country:"🇿🇦 Cape Town", content:"Pop-up gallery open this weekend 🎨 10 local artists, free entry, live music.", img:"https://picsum.photos/seed/art99/600/400",    likes:678,  views:4100, comments:[], time:"1h ago",  tags:["art","gallery"],   isAd:true,  expiresAt:hrs(48)},
-  {id:"w10",user:"amsterdam_bike", av:"AB", type:"photo", cat:"community",country:"🇳🇱 Amsterdam", content:"Found this canal view on my morning ride 🚲 The city never gets old.",          img:"https://picsum.photos/seed/amsterdam10/600/400",likes:3102,views:18000,comments:[], time:"2h ago",  tags:["amsterdam","bike"],isAd:false, expiresAt:hrs(22)},
-  {id:"w11",user:"mumbai_food",    av:"MF", type:"photo", cat:"food",    country:"🇮🇳 Mumbai",    content:"Street pav bhaji at its absolute best 🍛 Corner of Marine Drive, legend spot.", img:"https://picsum.photos/seed/mumbai11/600/400", likes:1567, views:9200, comments:[], time:"6h ago",  tags:["streetfood","mumbai"],isAd:false,expiresAt:hrs(18)},
-  {id:"w12",user:"toronto_sport",  av:"TS", type:"text",  cat:"sports",  country:"🇨🇦 Toronto",   content:"⚽ Watch party tonight for the match. Free entry, big screens, cold drinks. 7pm!", likes:334,  views:2200, comments:[], time:"3h ago",  tags:["watchparty","toronto"],isAd:true,expiresAt:hrs(10)},
-];
+const WORLD_POSTS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // Weighted random shuffle — higher engagement = slightly higher chance of appearing
 const worldFeedShuffle = () => {
@@ -185,103 +163,24 @@ const canPost = (lastPostTime, burstMins) => {
 
 // Per-user feed cap: max posts from same user visible in one session
 const FEED_CAP_PER_USER = 3;
-const NEARBY_PEOPLE = [
-  {id:"u1", user:"maya_r",    av:"MR", dist:0.1, status:true,  bio:"Coffee lover & street art hunter ☕",  tier:"local",    lastSeen:"now"},
-  {id:"u2", user:"jono_w",    av:"JW", dist:0.3, status:true,  bio:"Music promoter. Always looking for cool spots 🎵", tier:"free", lastSeen:"now"},
-  {id:"u3", user:"priya_s",   av:"PS", dist:0.5, status:false, bio:"Photographer & rooftop enthusiast 🌇", tier:"city",     lastSeen:"4m ago"},
-  {id:"u4", user:"carlos_m",  av:"CM", dist:0.7, status:true,  bio:"Chef & food blogger 🍝",              tier:"local",    lastSeen:"now"},
-  {id:"u5", user:"zara_l",    av:"ZL", dist:0.9, status:false, bio:"Artist. Making things happen.",       tier:"free",     lastSeen:"12m ago"},
-  {id:"u6", user:"tom_b",     av:"TB", dist:0.4, status:true,  bio:"Tech founder. Remote work advocate.", tier:"country",  lastSeen:"now"},
-];
+const NEARBY_PEOPLE = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // ─── MOCK CONVERSATIONS ───────────────────────────────────────
-const INIT_CONVOS = [
-  {
-    id:"c1", with:{id:"u1",user:"maya_r",av:"MR",dist:0.1,status:true,tier:"local"},
-    msgs:[
-      {id:"m1",from:"maya_r",text:"Hey! Saw your post about the street art — do you know the exact location? 🎨",time:"10m ago",mine:false},
-      {id:"m2",from:"me",    text:"Hey! Yeah it's on Merchant St, just past the coffee shop on the left 👋",time:"8m ago",mine:true},
-      {id:"m3",from:"maya_r",text:"Amazing thank you! Are you nearby now?",time:"5m ago",mine:false},
-    ],
-    unread:1, graceUntil:null, active:true,
-  },
-  {
-    id:"c2", with:{id:"u2",user:"jono_w",av:"JW",dist:0.3,status:true,tier:"free"},
-    msgs:[
-      {id:"m4",from:"jono_w",text:"Great event tonight right? 🎸",time:"1h ago",mine:false},
-      {id:"m5",from:"me",    text:"Was incredible! Who were those guys?",time:"59m ago",mine:true},
-    ],
-    unread:0, graceUntil:null, active:true,
-  },
-];
+const INIT_CONVOS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // ─── MOCK GROUPS ─────────────────────────────────────────────
 // Proximity groups — auto-expire when 0 active members for 24h
 // maxMembers is tier-based: Free=10, Local=30, City=100, Region=300, Continent=1000, World=∞
 const TIER_GROUP_MAX = {free:10,local:30,city:100,country:300,continent:1000,world:Infinity};
 
-const INIT_GROUPS = [
-  {
-    id:"g1", name:"🎸 Warehouse Show Tonight", emoji:"🎸", type:"proximity",
-    owner:"jono_w", ownerAv:"JW", dist:0.7, members:14, maxMembers:30,
-    desc:"Live music chat — who else is here tonight?",
-    msgs:[
-      {id:"gm1",user:"jono_w",   av:"JW",text:"Doors just opened! Queue is moving fast 🎉",time:"12m ago",mine:false},
-      {id:"gm2",user:"maya_r",   av:"MR",text:"Inside already, grab drinks first trust me",time:"10m ago",mine:false},
-      {id:"gm3",user:"carlos_m", av:"CM",text:"Which band is on first?",time:"8m ago",mine:false},
-    ],
-    active:true, createdAt:Date.now()-3600000, graceUntil:null,
-  },
-  {
-    id:"g2", name:"☕ Morning Coffee Corner", emoji:"☕", type:"proximity",
-    owner:"alex_k", ownerAv:"AK", dist:0.2, members:6, maxMembers:10,
-    desc:"Daily regulars at the coffee shop on 5th",
-    msgs:[
-      {id:"gm4",user:"alex_k",av:"AK",text:"Honey oat latte is back on the menu 🙌",time:"1h ago",mine:false},
-      {id:"gm5",user:"priya_s",av:"PS",text:"Finally!! See you there at 8",time:"58m ago",mine:false},
-    ],
-    active:true, createdAt:Date.now()-7200000, graceUntil:null,
-  },
-];
+const INIT_GROUPS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // ─── MOCK CHANNELS ────────────────────────────────────────────
 // Channels — persistent, business/advertiser broadcast, followers receive updates
-const INIT_CHANNELS = [
-  {
-    id:"ch1", name:"La Trattoria 🍝", emoji:"🍝", owner:"la_trattoria", ownerAv:"LT",
-    dist:0.1, followers:234, verified:true, isAd:true,
-    desc:"Daily specials, reservations & offers from La Trattoria",
-    lastPost:{text:"Tonight: Truffle Rigatoni + free wine 🍷",time:"5m ago"},
-    following:false,
-  },
-  {
-    id:"ch2", name:"Warehouse Live 🎵", emoji:"🎵", owner:"warehouse_live", ownerAv:"WL",
-    dist:0.7, followers:891, verified:true, isAd:true,
-    desc:"Upcoming shows, tickets and venue news",
-    lastPost:{text:"New show announced — tickets live now 🎟️",time:"2h ago"},
-    following:true,
-  },
-  {
-    id:"ch3", name:"TechCorp Jobs 💼", emoji:"💼", owner:"techcorp", ownerAv:"TC",
-    dist:0.5, followers:445, verified:false, isAd:true,
-    desc:"Local job openings, tech roles and career events",
-    lastPost:{text:"Senior React Dev role open — remote OK",time:"1h ago"},
-    following:false,
-  },
-];
-const MY_METRICS = [
-  {id:"m1",content:"Tonight's special 🍝",time:"2h ago",  views:312, likes:67, reach:.92,comments:8, clicks:44},
-  {id:"m2",content:"Flash Sale — 30% OFF", time:"Yesterday",views:891,likes:114,reach:.98,comments:22,clicks:201},
-  {id:"m3",content:"Live music tonight 🎸",time:"2d ago",  views:534, likes:89, reach:.87,comments:12,clicks:67},
-];
+const INIT_CHANNELS = []; // Real data comes from Supabase in step 2 — no demo data.
+const MY_METRICS = []; // Real data comes from Supabase in step 2 — no demo data.
 
-const NOTIFS = [
-  {id:1,icon:"📍",text:"New post from @la_trattoria 0.1 km away",time:"2m ago",unread:true},
-  {id:2,icon:"❤️",text:"@maya_r liked your post",time:"8m ago",unread:true},
-  {id:3,icon:"💬",text:"@jono_w commented on your post",time:"14m ago",unread:true},
-  {id:4,icon:"📍",text:"New post from @warehouse_live 0.7 km away",time:"30m ago",unread:false},
-  {id:5,icon:"✦",text:"Upgrade to City Mayor to unlock 3 more nearby posts",time:"1h ago",unread:false},
-];
+const NOTIFS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 // ─── BROADCAST PREFS DEFAULTS ────────────────────────────────
 const BCAST_CATS = [
@@ -302,12 +201,7 @@ const DEFAULT_BPREFS = {
 };
 
 // Mock broadcast notifications (simulated incoming)
-const MOCK_BROADCASTS = [
-  {id:"b1", cat:"food",   user:"la_trattoria", av:"LT", dist:0.4, content:"🍝 Lunch special: Truffle pasta + wine for €12. Until 3pm only!", time:"8m ago",  unread:true,  isAd:true},
-  {id:"b2", cat:"jobs",   user:"techcorp",     av:"TC", dist:0.9, content:"💼 Senior React Dev wanted — remote OK, great package. Apply today.", time:"22m ago", unread:true,  isAd:true},
-  {id:"b3", cat:"events", user:"warehouse_live",av:"WL",dist:0.7, content:"🎸 Doors open at 7pm tonight — free entry before 9. 3 live bands.", time:"1h ago",  unread:false, isAd:true},
-  {id:"b4", cat:"retail", user:"nike_store",   av:"NK", dist:1.2, content:"🔥 Flash Sale: 30% OFF all running gear — this weekend only.", time:"2h ago",  unread:false, isAd:true},
-];
+const MOCK_BROADCASTS = []; // Real data comes from Supabase in step 2 — no demo data.
 
 function GS() {
   return (
@@ -467,43 +361,19 @@ function AuthScreen({onAuth}) {
 }
 
 // ─── CHECKOUT MODAL ───────────────────────────────────────────
-function Checkout({item,onClose,onOk}) {
-  const [step,setStep]=useState("review");
-  const [cn,setCn]=useState(""); const [ex,setEx]=useState(""); const [cv,setCv]=useState(""); const [nm,setNm]=useState("");
-  const fmtCard=v=>v.replace(/\D/g,"").slice(0,16).replace(/(\d{4})/g,"$1 ").trim();
-  const fmtExp=v=>v.replace(/\D/g,"").slice(0,4).replace(/^(\d{2})/,"$1/");
-  const pay=()=>{if(!cn||!ex||!cv||!nm)return;setStep("proc");setTimeout(()=>setStep("done"),1800);setTimeout(()=>{onOk();onClose();},3000);};
-  const qPay=()=>{setStep("proc");setTimeout(()=>setStep("done"),1400);setTimeout(()=>{onOk();onClose();},2600);};
+// Payments are NOT live yet. This modal only explains that — it never
+// collects card details and never pretends a payment succeeded.
+// Real Stripe Checkout replaces this in a later step.
+function Checkout({item,onClose}) {
   return (
     <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:400,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:34}}>
-        {step==="done"&&<div style={{textAlign:"center",padding:"28px 0"}}><div style={{fontSize:48,marginBottom:10}}>✅</div><div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:19,marginBottom:5}}>Payment Successful!</div><div style={{color:C.muted,fontSize:13}}>{item.msg||"Your purchase is now active."}</div></div>}
-        {step==="proc"&&<div style={{textAlign:"center",padding:"32px 0"}}><div style={{width:40,height:40,border:`3px solid ${C.border}`,borderTop:`3px solid ${C.accent}`,borderRadius:"50%",animation:"sp .8s linear infinite",margin:"0 auto 14px"}}/><div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15}}>Processing…</div><div style={{color:C.muted,fontSize:12,marginTop:4}}>Secured by Stripe</div></div>}
-        {step==="review"&&<>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}><div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17}}>Order Summary</div><button onClick={onClose} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,width:28,height:28,cursor:"pointer",color:C.muted,fontSize:15}}>×</button></div>
-          <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px",marginBottom:12}}>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}><div><div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14}}>{item.name}</div><div style={{color:C.muted,fontSize:11,marginTop:1}}>{item.desc}</div></div><div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:19,color:C.accent}}>{item.price}</div></div>
-            {item.features?.map(f=><div key={f} style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:5,marginTop:3}}><span style={{color:C.green}}>✓</span>{f}</div>)}
-          </div>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
-            {[["⬛ Apple Pay"],["🔵 Google Pay"]].map(([l])=><button key={l} onClick={qPay} style={{background:"#1c1c1e",border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>{l}</button>)}
-          </div>
-          <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:10}}><div style={{flex:1,height:1,background:C.border}}/><span style={{color:C.muted,fontSize:11}}>or card</span><div style={{flex:1,height:1,background:C.border}}/></div>
-          {step==="review"&&<button onClick={()=>setStep("card")} style={{width:"100%",padding:11,borderRadius:10,background:C.aS,color:C.accent,border:`1px solid ${C.accent}`,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>💳 Enter Card Details</button>}
-        </>}
-        {step==="card"&&<>
-          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,marginBottom:14}}>Card Details</div>
-          <div style={{display:"flex",flexDirection:"column",gap:9,marginBottom:14}}>
-            <Inp placeholder="Cardholder name" value={nm} onChange={e=>setNm(e.target.value)}/>
-            <Inp placeholder="Card number" value={cn} onChange={e=>setCn(fmtCard(e.target.value))}/>
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:9}}>
-              <Inp placeholder="MM/YY" value={ex} onChange={e=>setEx(fmtExp(e.target.value))}/>
-              <Inp placeholder="CVV" value={cv} onChange={e=>setCv(e.target.value.slice(0,4))}/>
-            </div>
-          </div>
-          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,color:C.muted,fontSize:11}}><span>🔒</span> Payments secured by Stripe</div>
-          <Btn onClick={pay} style={{width:"100%",padding:12}}>Pay {item.price}</Btn>
-        </>}
+        <div style={{textAlign:"center",padding:"28px 0"}}>
+          <div style={{fontSize:48,marginBottom:10}}>⏳</div>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:19,marginBottom:5}}>Payments coming soon</div>
+          <div style={{color:C.muted,fontSize:13,lineHeight:1.6}}>{item.name} ({item.price}) is not available to buy yet.<br/>Paid upgrades will be switched on once secure Stripe payments are connected. No card details are collected here.</div>
+        </div>
+        <Btn onClick={onClose} style={{width:"100%",padding:12}}>Got it</Btn>
       </div>
     </div>
   );
@@ -719,7 +589,6 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
 
   return (
     <div className="pc" onClick={()=>onOpen(post)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
-      {post.isDemo!==false&&<div style={{padding:"3px 13px",borderBottom:`1px solid ${C.border}`,background:C.surface,color:C.muted,fontSize:9,fontWeight:700,letterSpacing:.5,textAlign:"left"}}>DEMO POST</div>}
       {post.isAd&&<div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"3px 13px",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>✦ SPONSORED</span><CatBadge id={post.cat}/>{post.boosted&&<span style={{marginLeft:"auto",fontSize:9,color:C.orange,fontWeight:700}}>🚀 BOOSTED</span>}</div>}
       {/* Header */}
       <div style={{padding:"11px 13px 9px",display:"flex",alignItems:"center",gap:9}}>
@@ -798,7 +667,6 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile}) {
 
   return (
     <div style={{padding:"12px 0 100px"}}>
-      <div style={{margin:"0 13px 10px",padding:"7px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface,color:C.muted,fontSize:11,textAlign:"center"}}>Demo data — sample posts are not live user activity</div>
       {/* Feed tab switcher */}
       <div style={{padding:"0 13px 12px"}}>
         <div style={{display:"flex",background:C.surface,borderRadius:12,padding:3,border:`1px solid ${C.border}`}}>
@@ -899,7 +767,6 @@ function WorldPostCard({post,onOpen,onLike}) {
   const cat=gC(post.cat);
   return(
     <div className="pc" onClick={()=>onOpen&&onOpen(post)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
-      {post.isDemo!==false&&<div style={{padding:"3px 13px",borderBottom:`1px solid ${C.border}`,background:C.surface,color:C.muted,fontSize:9,fontWeight:700,letterSpacing:.5,textAlign:"left"}}>DEMO POST</div>}
       {post.isAd&&<div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"3px 13px",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>✦ SPONSORED</span><CatBadge id={post.cat}/></div>}
       <div style={{padding:"11px 13px 9px",display:"flex",alignItems:"center",gap:9}}>
         <div style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}>{post.av}</div>
@@ -1575,7 +1442,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         {verifyStep==="pending"&&<div style={{background:"rgba(245,200,66,.1)",border:`1px solid rgba(245,200,66,.3)`,borderRadius:9,padding:"10px 13px",fontSize:12,color:C.gold}}>⏳ Your document is under review. Usually takes 24–48 hours.</div>}
         {verifyStep==="verified"&&<div style={{background:"rgba(61,220,132,.1)",border:"1px solid rgba(61,220,132,.3)",borderRadius:9,padding:"10px 13px",fontSize:12,color:C.green}}>✓ Your account is verified! The checkmark now appears on all your posts.</div>}
         {/* Dev shortcut */}
-        {verifyStep==="pending"&&<button onClick={()=>setVerifyStep("verified")} style={{marginTop:8,background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:11,textDecoration:"underline"}}>Simulate approval (demo)</button>}
       </div>
 
       <button onClick={()=>setShowPrivacy(true)} style={{width:"100%",padding:13,borderRadius:11,background:C.card,border:`1px solid ${C.teal}`,color:C.teal,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:10}}>
@@ -2579,8 +2445,8 @@ export default function App() {
   const [locationError,setLocationError]=useState(false);
   const [locationAttempt,setLocationAttempt]=useState(0);
   const [upConf,setUpConf]=useState(null);
-  const [sharesUsed,setSU]=useState(2);
-  const [unread,setUnread]=useState(3);
+  const [sharesUsed,setSU]=useState(0);
+  const [unread,setUnread]=useState(0);
   const [lastPostTime,setLastPostTime]=useState(null); // burst protection
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
@@ -2590,7 +2456,7 @@ export default function App() {
   const [channels,setChannels]=useState(INIT_CHANNELS);
   const [activeChat,setActiveChat]=useState(null); // {type:"dm"|"group"|"channel", data}
   const [showCreateGroup,setShowCreateGroup]=useState(false);
-  const [msgUnread,setMsgUnread]=useState(1);
+  const [msgUnread,setMsgUnread]=useState(0);
   // Privacy — ghost by default
   const [privacySettings,setPrivacySettings]=useState({
     defaultZone:"area", freeToChat:false, showZoneOnPost:true,
@@ -2664,7 +2530,7 @@ export default function App() {
     const t=gT(tier);
     const burst=canPost(lastPostTime,t.burstMins);
     if(!burst.ok) return;
-    setPosts(ps=>[{id:Date.now(),user:user.name.toLowerCase().replace(/ /g,"_"),av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:(Math.random()-.5)*.002,nO:(Math.random()-.5)*.002,...p},...ps]);
+    setPosts(ps=>[{id:Date.now(),user:user.name.toLowerCase().replace(/ /g,"_"),av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:(Math.random()-.5)*.002,nO:(Math.random()-.5)*.002,...p,isDemo:false},...ps]);
     setSU(s=>s+1); setLastPostTime(Date.now());
   };
   const selectTier=id=>{setTier(id);setUpConf(id);setTimeout(()=>setUpConf(null),3000);};
