@@ -1584,7 +1584,7 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
     const {data,error}=await supabase.from("reports").select("id,reporter_id,post_id,reason,status,created_at").order("created_at",{ascending:false}).limit(100);
     if(error){ console.error("load reports",error); setError("Could not load reports: "+(error.message||"please try again.")); setLoading(false); return; }
     const rows=data||[];
-    const postIds=[...new Set(rows.map(r=>r.post_id))];
+    const postIds=[...new Set(rows.map(r=>r.post_id).filter(Boolean))];
     let postsById={};
     if(postIds.length){
       const {data:posts}=await supabase.from("posts").select("id,user_id,content,image_url,category,created_at").in("id",postIds);
@@ -1608,6 +1608,9 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
   };
   const removePost=async(r)=>{
     if(!r.post_id) return;
+    // Resolve every open report on this post first, so the moderation record
+    // survives the removal instead of being deleted with the post.
+    await supabase.from("reports").update({status:"resolved"}).eq("post_id",r.post_id).eq("status","open");
     const {error}=await supabase.from("posts").delete().eq("id",r.post_id);
     if(error){ setError("Could not remove the post: "+(error.message||"please try again.")); return; }
     if(onPostRemoved) onPostRemoved(r.post_id);
