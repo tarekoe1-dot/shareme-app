@@ -2207,12 +2207,13 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
 }
 
 // ─── UNIFIED CHAT TAB ─────────────────────────────────────────
-function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onViewProfile,nearby=[],loc,locationError,onRetryLocation}) {
+function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onCreateChannel,onDeleteChannel,onViewProfile,nearby=[],loc,locationError,onRetryLocation}) {
   const [section,setSection]=useState("people"); // people | groups | channels | dms
   // Land on DMs when there are unread messages, so the sender is visible at once.
   useEffect(()=>{ if((convos||[]).some(c=>c.unread>0)) setSection("dms"); },[]);
   const t=gT(tier);
   const myGroup=groups.find(g=>g.ownerId?g.ownerId===user?.id:g.owner===user?.name?.toLowerCase().replace(/ /g,"_"));
+  const myChannel=channels.find(ch=>ch.ownerId===user?.id);
   const totalUnread=convos.reduce((a,c)=>a+(c.unread||0),0);
   const unreadGroups=groups.reduce((a,g)=>a+(g.unread||0),0);
 
@@ -2372,8 +2373,33 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
             <div style={{fontSize:11,color:C.muted,marginBottom:4,lineHeight:1.6}}>
               Channels are one-way broadcasts from local businesses. Follow to receive their updates.
             </div>
+            {/* Create / manage channel */}
+            {myChannel?(
+              <div style={{background:"rgba(245,200,66,.06)",border:"1px solid rgba(245,200,66,.25)",borderRadius:13,padding:"12px 14px",display:"flex",alignItems:"center",gap:11}}>
+                <div style={{width:38,height:38,borderRadius:11,background:"rgba(245,200,66,.15)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18}}>{myChannel.emoji}</div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:13,fontWeight:700,color:C.gold}}>Your channel: {myChannel.name}</div>
+                  <div style={{fontSize:11,color:C.muted,marginTop:1}}>{myChannel.followers} followers · active</div>
+                </div>
+                <button onClick={()=>onDeleteChannel(myChannel.id)} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 9px",cursor:"pointer",color:C.muted,fontSize:11}}>Delete</button>
+              </div>
+            ):(
+              <button onClick={onCreateChannel} style={{background:C.aS,border:`1px solid ${C.accent}44`,borderRadius:13,padding:"13px 15px",cursor:"pointer",display:"flex",alignItems:"center",gap:11,width:"100%",transition:"all .2s"}}>
+                <div style={{width:38,height:38,borderRadius:11,background:C.aS,border:`1px solid ${C.accent}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>+</div>
+                <div style={{textAlign:"left"}}>
+                  <div style={{fontSize:13,fontWeight:700,color:C.accent}}>Create a Channel</div>
+                  <div style={{fontSize:11,color:C.muted,marginTop:1}}>One channel per user · one-way broadcast</div>
+                </div>
+              </button>
+            )}
+
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>CHANNELS · {t.scope}</span>
+              <span style={{fontSize:11,color:C.muted}}>{channels.length} active</span>
+            </div>
+
             {channels.map(ch=>(
-              <div key={ch.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:"13px 14px",display:"flex",alignItems:"center",gap:11,transition:"all .2s"}}>
+              <div key={ch.id} onClick={()=>onOpenChannel(ch)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:"13px 14px",display:"flex",alignItems:"center",gap:11,transition:"all .2s",cursor:"pointer"}}>
                 <div style={{width:44,height:44,borderRadius:13,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>{ch.emoji}</div>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2}}>
@@ -2381,18 +2407,19 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                     {ch.verified&&<span style={{color:C.green,fontSize:11}}>✓</span>}
                     <span style={{fontSize:9,color:C.gold,background:C.gS,borderRadius:4,padding:"1px 5px",fontWeight:700}}>AD</span>
                   </div>
-                  <div style={{fontSize:11,color:C.muted,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ch.lastPost.text}</div>
+                  <div style={{fontSize:11,color:C.muted,marginBottom:4,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ch.lastPost?.text||"No broadcasts yet"}</div>
                   <div style={{display:"flex",gap:10}}>
                     <span style={{fontSize:10,color:C.muted}}>👥 {ch.followers.toLocaleString()}</span>
-                    <span style={{fontSize:10,color:C.muted}}>{ch.lastPost.time}</span>
+                    <span style={{fontSize:10,color:C.muted}}>{ch.lastPost?.time||""}</span>
                     {(()=>{const b=distBand(ch.dist);return <span style={{fontSize:10,color:b.color}}>{b.label}</span>})()}
                   </div>
                 </div>
-                <button onClick={()=>onOpenChannel(ch)} style={{background:ch.following?C.surface:C.aS,border:`1px solid ${ch.following?C.border:C.accent}`,borderRadius:8,padding:"6px 11px",cursor:"pointer",color:ch.following?C.muted:C.accent,fontSize:11,fontWeight:700,fontFamily:"Syne,sans-serif",flexShrink:0,whiteSpace:"nowrap"}}>
+                <button onClick={e=>{e.stopPropagation();onOpenChannel(ch);}} style={{background:ch.following?C.surface:C.aS,border:`1px solid ${ch.following?C.border:C.accent}`,borderRadius:8,padding:"6px 11px",cursor:"pointer",color:ch.following?C.muted:C.accent,fontSize:11,fontWeight:700,fontFamily:"Syne,sans-serif",flexShrink:0,whiteSpace:"nowrap"}}>
                   {ch.following?"Following":"Follow"}
                 </button>
               </div>
             ))}
+            {channels.length===0&&<div style={{textAlign:"center",padding:"30px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>📢</div><div>No channels yet — create one!</div></div>}
           </div>
         )}
 
@@ -2517,13 +2544,21 @@ function CreateGroupModal({onClose,onCreate,tier}) {
 }
 
 // ─── CHANNEL SCREEN ───────────────────────────────────────────
-function ChannelScreen({channel,onBack,onToggleFollow}) {
+// Real broadcasts from Supabase (channel.msgs): the three hardcoded
+// fake posts with fake like counts are gone. Only the channel owner
+// can post a broadcast (one-way channel); followers read only.
+function ChannelScreen({channel,onBack,onToggleFollow,user,onSend}) {
   const [following,setFollowing]=useState(channel.following);
-  const posts=[
-    {id:1,text:channel.lastPost.text,time:channel.lastPost.time,likes:234},
-    {id:2,text:"Join us this Friday for a special evening 🌟",time:"Yesterday",likes:89},
-    {id:3,text:"New menu items added — come try them!",time:"3 days ago",likes:156},
-  ];
+  const msgs=channel.msgs||[];
+  const [txt,setTxt]=useState("");
+  const bottomRef=useRef(null);
+  useEffect(()=>{bottomRef.current?.scrollIntoView({behavior:"smooth"});},[msgs]);
+  const isOwner=channel.ownerId===user?.id;
+  const send=()=>{
+    if(!txt.trim()||!isOwner)return;
+    const m={id:Date.now(),user:user.name.toLowerCase().replace(/ /g,"_"),av:user.name.slice(0,2).toUpperCase(),text:txt.trim(),time:"just now",mine:true};
+    onSend(channel.id,m);setTxt("");
+  };
   return(
     <div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 125px)"}}>
       <div style={{padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:11,background:C.bg,flexShrink:0}}>
@@ -2541,17 +2576,60 @@ function ChannelScreen({channel,onBack,onToggleFollow}) {
       <div style={{background:"rgba(245,200,66,.04)",borderBottom:"1px solid rgba(245,200,66,.1)",padding:"7px 14px",fontSize:11,color:C.muted,display:"flex",gap:7,flexShrink:0}}>
         <span>📢</span><span>Channel — one-way broadcast. Follow to receive updates when nearby.</span>
       </div>
-      <div style={{flex:1,overflowY:"auto",padding:"12px 14px 100px",display:"flex",flexDirection:"column",gap:10}}>
-        {posts.map(p=>(
+      <div style={{flex:1,overflowY:"auto",padding:"12px 14px 8px",display:"flex",flexDirection:"column",gap:10}}>
+        {msgs.length===0&&<div style={{textAlign:"center",padding:"30px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>📢</div><div>{isOwner?"No broadcasts yet — post the first one below.":"No broadcasts yet."}</div></div>}
+        {msgs.map(p=>(
           <div key={p.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 14px"}}>
+            <div style={{fontSize:11,color:C.muted,marginBottom:5}}>@{p.user} · {p.time}</div>
             <p style={{fontSize:14,lineHeight:1.6,marginBottom:8}}>{p.text}</p>
             <div style={{display:"flex",gap:12,alignItems:"center"}}>
-              <span style={{fontSize:11,color:C.muted}}>❤️ {p.likes}</span>
-              <span style={{fontSize:11,color:C.muted}}>{p.time}</span>
               <span style={{marginLeft:"auto",fontSize:9,color:C.gold,background:C.gS,borderRadius:4,padding:"1px 6px",fontWeight:700}}>BROADCAST</span>
             </div>
           </div>
         ))}
+        <div ref={bottomRef}/>
+      </div>
+      {isOwner?(
+        <div style={{padding:"10px 14px",borderTop:`1px solid ${C.border}`,display:"flex",gap:8,background:C.bg,flexShrink:0}}>
+          <input value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>e.key==="Enter"&&send()} placeholder={`Broadcast to ${channel.name}…`}
+            style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:22,padding:"10px 16px",color:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,outline:"none"}}/>
+          <button onClick={send} disabled={!txt.trim()} style={{background:C.accent,border:"none",borderRadius:"50%",width:40,height:40,cursor:"pointer",fontSize:16,color:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 2px 9px ${C.aG}`,opacity:txt.trim()?1:.4}}>↑</button>
+        </div>
+      ):(
+        <div style={{padding:"10px 14px",borderTop:`1px solid ${C.border}`,background:C.bg,flexShrink:0,fontSize:11,color:C.muted,textAlign:"center"}}>Only the channel owner can post broadcasts.</div>
+      )}
+    </div>
+  );
+}
+
+// ─── CREATE CHANNEL MODAL ─────────────────────────────────────
+// Mirrors CreateGroupModal: one channel per user, followers unlimited
+// (broadcasts, so no tier-based member cap and no Infinity to send).
+function CreateChannelModal({onClose,onCreate}) {
+  const [name,setName]=useState("");
+  const [emoji,setEmoji]=useState("📢");
+  const [desc,setDesc]=useState("");
+  const emojis=["📢","🍽️","☕","🛍️","🎵","🎉","⚽","💼","🌿","✨","🏪","🎸"];
+  return(
+    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.8)",backdropFilter:"blur(5px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+      <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:32}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18}}>Create Channel</div>
+          <button onClick={onClose} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,width:28,height:28,cursor:"pointer",color:C.muted,fontSize:16}}>×</button>
+        </div>
+        <div style={{background:"rgba(245,200,66,.06)",border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.muted,display:"flex",gap:8}}>
+          <span>💡</span><span>You can only have <b style={{color:C.text}}>one active channel</b> at a time. Delete it to create a new one. A channel is a <b style={{color:C.text}}>one-way broadcast</b>: only you can post, followers just read. Followers are unlimited.</span>
+        </div>
+        {/* Emoji picker */}
+        <div style={{marginBottom:12}}>
+          <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>CHANNEL ICON</div>
+          <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
+            {emojis.map(e=><button key={e} onClick={()=>setEmoji(e)} style={{width:38,height:38,borderRadius:10,border:`1px solid ${emoji===e?C.accent:C.border}`,background:emoji===e?C.aS:C.surface,cursor:"pointer",fontSize:18}}>{e}</button>)}
+          </div>
+        </div>
+        <Inp placeholder="Channel name (e.g. 📢 Joe's Café)" value={name} onChange={e=>setName(e.target.value)} style={{marginBottom:10}}/>
+        <Inp placeholder="Short description (optional)" value={desc} onChange={e=>setDesc(e.target.value)} style={{marginBottom:16}}/>
+        <Btn onClick={()=>{if(!name.trim())return;onCreate({name:name.trim(),emoji,desc:desc.trim()});onClose();}} disabled={!name.trim()} style={{width:"100%",padding:13}}>Create Channel</Btn>
       </div>
     </div>
   );
@@ -2964,6 +3042,7 @@ export default function App() {
   const [channels,setChannels]=useState(INIT_CHANNELS);
   const [activeChat,setActiveChat]=useState(null); // {type:"dm"|"group"|"channel", data}
   const [showCreateGroup,setShowCreateGroup]=useState(false);
+  const [showCreateChannel,setShowCreateChannel]=useState(false);
   const [msgUnread,setMsgUnread]=useState(0);
   // Privacy — ghost by default
   const [privacySettings,setPrivacySettings]=useState({
@@ -2994,7 +3073,7 @@ export default function App() {
     setNearby([]); setLoc(null); setLocationError(false);
     setDetail(null); setLikersFor(null); setViewingProfile(null);
     deepOpenedRef.current=false; // a later sign-in may land on the linked post again
-    setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false);
+    setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false); setShowCreateChannel(false);
     setActiveChat(null); setTab("feed");
     setMyStatus(false);
     setPrivacySettings({defaultZone:"area",freeToChat:false,showZoneOnPost:true,roundTimestamps:true,personalMode:true,allowExactPin:false});
@@ -3527,7 +3606,7 @@ export default function App() {
   // Poll for new messages and alerts so they appear without a refresh.
   useEffect(()=>{
     if(!authed) return;
-    const iv=setInterval(()=>{ loadConvos(); loadNotifs(); loadGroups(); },15000);
+    const iv=setInterval(()=>{ loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },15000);
     return ()=>clearInterval(iv);
   },[authed]);
   // Poll the open DM thread so incoming messages appear without refresh.
@@ -3686,9 +3765,110 @@ export default function App() {
     if(error) console.error("send group message",error);
   };
 
-  // Channel handlers
+  // Channel handlers — channels are real Supabase rows (channels,
+  // channel_followers, channel_messages), mirroring groups. Before this,
+  // INIT_CHANNELS was always empty and the ChannelScreen showed three
+  // hardcoded fake broadcasts, so a channel could never be created,
+  // followed, or seen by anyone else. One difference from groups: a
+  // channel is one-way, so only the owner can post broadcasts (enforced
+  // by RLS in supabase-channels.sql). Followers are unlimited, so there
+  // is no tier-based member cap and no Infinity value to send.
+  const loadChannelMessagesFor=async cid=>{
+    if(!supabase) return [];
+    const {data,error}=await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").eq("channel_id",cid).order("created_at",{ascending:true});
+    if(error||!data) { if(error) console.error("load channel messages",error); return []; }
+    const uids=[...new Set(data.map(m=>m.user_id))];
+    const {data:profs}=uids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",uids):{data:[]};
+    const byId=Object.fromEntries((profs||[]).map(p=>[p.id,p]));
+    return data.map(m=>{
+      const u=byId[m.user_id];
+      const uname=u?.username||u?.display_name||"user";
+      return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
+    });
+  };
+  const loadChannels=async()=>{
+    if(!supabase) return;
+    const {data:rows,error}=await supabase.from("channels").select("*").order("created_at",{ascending:false});
+    if(error){ console.error("load channels",error); return; }
+    const ids=(rows||[]).map(r=>r.id);
+    const {data:followers}=ids.length?await supabase.from("channel_followers").select("channel_id,user_id").in("channel_id",ids):{data:[]};
+    const {data:msgs}=ids.length?await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").in("channel_id",ids).order("created_at",{ascending:true}):{data:[]};
+    const ownerIds=[...new Set((rows||[]).map(r=>r.owner_id))];
+    const {data:owners}=ownerIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ownerIds):{data:[]};
+    const ownersById=Object.fromEntries((owners||[]).map(o=>[o.id,o]));
+    const msgUids=[...new Set((msgs||[]).map(m=>m.user_id))];
+    const {data:musers}=msgUids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",msgUids):{data:[]};
+    const musersById=Object.fromEntries((musers||[]).map(u=>[u.id,u]));
+    const list=(rows||[]).map(r=>{
+      const follows=(followers||[]).filter(f=>f.channel_id===r.id);
+      const cmsgs=(msgs||[]).filter(m=>m.channel_id===r.id).map(m=>{
+        const u=musersById[m.user_id];
+        const uname=u?.username||u?.display_name||"user";
+        return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
+      });
+      const o=ownersById[r.owner_id];
+      const oname=o?.username||o?.display_name||"user";
+      const last=cmsgs[cmsgs.length-1];
+      return {id:r.id,name:r.name,emoji:r.emoji||"📢",desc:r.description||"",owner:oname.toLowerCase().replace(/ /g,"_"),ownerAv:initials(oname),ownerId:r.owner_id,
+        lat:r.lat??null,lng:r.lng??null,
+        dist:(r.lat!=null&&r.lng!=null&&loc)?Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,r.lat,r.lng)*10)/10):null,
+        followers:follows.length,following:follows.some(f=>f.user_id===user?.id),verified:!!r.verified,
+        lastPost:last?{text:last.text,time:last.time}:{text:"No broadcasts yet",time:""},
+        msgs:cmsgs,active:true,createdAt:Date.parse(r.created_at),isOwner:r.owner_id===user?.id};
+    });
+    setChannels(list);
+  };
+  useEffect(()=>{ if(authed) loadChannels(); },[authed]);
+  // Poll the open channel thread so new broadcasts appear without refresh.
+  useEffect(()=>{
+    if(!activeChat||activeChat.type!=="channel"||!authed) return;
+    const cid=activeChat.data.id;
+    const iv=setInterval(async()=>{
+      const msgs=await loadChannelMessagesFor(cid);
+      if(!msgs.length && !activeChat.data.msgs?.length) return;
+      setChannels(cs=>cs.map(c=>c.id===cid?{...c,msgs,lastPost:msgs.length?{text:msgs[msgs.length-1].text,time:msgs[msgs.length-1].time}:{text:"No broadcasts yet",time:""}}:c));
+      setActiveChat(prev=>prev?.data?.id===cid?{...prev,data:{...prev.data,msgs,lastPost:msgs.length?{text:msgs[msgs.length-1].text,time:msgs[msgs.length-1].time}:{text:"No broadcasts yet",time:""}}}:prev);
+    },5000);
+    return ()=>clearInterval(iv);
+  },[activeChat,authed]);
   const openChannel=ch=>{setActiveChat({type:"channel",data:ch});setTab("chat");};
-  const toggleFollow=id=>setChannels(cs=>cs.map(c=>c.id===id?{...c,following:!c.following}:c));
+  const toggleFollow=async id=>{
+    const ch=channels.find(c=>c.id===id);
+    const nowFollowing=!(ch?.following);
+    setChannels(cs=>cs.map(c=>c.id===id?{...c,following:nowFollowing,followers:Math.max(0,c.followers+(nowFollowing?1:-1))}:c));
+    setActiveChat(prev=>prev?.data?.id===id?{...prev,data:{...prev.data,following:nowFollowing,followers:Math.max(0,prev.data.followers+(nowFollowing?1:-1))}}:prev);
+    if(!supabase||!user?.id) return;
+    const {error}=nowFollowing
+      ?await supabase.from("channel_followers").insert({channel_id:id,user_id:user.id})
+      :await supabase.from("channel_followers").delete().eq("channel_id",id).eq("user_id",user.id);
+    if(error){ console.error("toggle follow",error); loadChannels(); }
+  };
+  const createChannel=async({name,emoji,desc})=>{
+    const myName=user.name.toLowerCase().replace(/ /g,"_");
+    // Optimistic: show it at once, then save it and swap in the real id.
+    const tmpId="ch"+Date.now();
+    const ch={id:tmpId,name,emoji,desc,owner:myName,ownerAv:user.name.slice(0,2).toUpperCase(),ownerId:user?.id,
+      lat:loc?.lat??null,lng:loc?.lng??null,dist:null,followers:1,following:true,verified:false,
+      lastPost:{text:"No broadcasts yet",time:""},msgs:[],active:true,createdAt:Date.now(),isOwner:true};
+    setChannels(cs=>[ch,...cs]);
+    if(!supabase||!user?.id) return;
+    const {data,error}=await supabase.from("channels").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null}).select("id").single();
+    if(error||!data){ console.error("create channel",error); setChannels(cs=>cs.filter(x=>x.id!==tmpId)); return; }
+    await supabase.from("channel_followers").insert({channel_id:data.id,user_id:user.id});
+    setChannels(cs=>cs.map(x=>x.id===tmpId?{...x,id:data.id}:x));
+  };
+  const deleteChannel=async id=>{
+    if(supabase){ const {error}=await supabase.from("channels").delete().eq("id",id); if(error) console.error("delete channel",error); }
+    setChannels(cs=>cs.filter(c=>c.id!==id));
+    setActiveChat(prev=>prev?.data?.id===id?null:prev);
+  };
+  const sendChannelMsg=async(cid,msg)=>{
+    setChannels(cs=>cs.map(c=>c.id===cid?{...c,msgs:[...c.msgs,msg],lastPost:{text:msg.text,time:msg.time}}:c));
+    setActiveChat(prev=>prev?.data?.id===cid?{...prev,data:{...prev.data,msgs:[...prev.data.msgs,msg],lastPost:{text:msg.text,time:msg.time}}}:prev);
+    if(!supabase||!user?.id) return;
+    const {error}=await supabase.from("channel_messages").insert({channel_id:cid,user_id:user.id,content:msg.text});
+    if(error) console.error("send channel broadcast",error);
+  };
 
   const t=gT(tier);
   const totalChatUnread=convos.reduce((a,c)=>a+(c.unread||0),0)+groups.reduce((a,g)=>a+(g.unread||0),0);
@@ -3758,7 +3938,7 @@ export default function App() {
             <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>leaveGroup(activeChat.data)} onSend={sendGroupMsg}/>
           )}
           {showThread&&activeChat.type==="channel"&&(
-            <ChannelScreen channel={activeChat.data} onBack={()=>setActiveChat(null)} onToggleFollow={toggleFollow}/>
+            <ChannelScreen channel={activeChat.data} onBack={()=>setActiveChat(null)} onToggleFollow={toggleFollow} user={user} onSend={sendChannelMsg}/>
           )}
           {/* Main screens */}
           {!showThread&&<>
@@ -3771,7 +3951,7 @@ export default function App() {
               myStatus={myStatus} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               convos={convos} onOpenDM={openDM}
               groups={groups} onOpenGroup={openGroup} onCreateGroup={()=>setShowCreateGroup(true)} onDeleteGroup={deleteGroup}
-              channels={channels} onOpenChannel={openChannel}
+              channels={channels} onOpenChannel={openChannel} onCreateChannel={()=>setShowCreateChannel(true)} onDeleteChannel={deleteChannel}
               tier={tier} user={user} onViewProfile={setViewingProfile}
             />}
             {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead}/>}
@@ -3802,6 +3982,7 @@ export default function App() {
       </div>
       {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
+      {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={setViewingProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onShowLikers={setLikersFor}/>}
       {likersFor&&<LikersModal post={likersFor} userId={user?.id} onClose={()=>setLikersFor(null)}/>}
       {showModeration&&(
