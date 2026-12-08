@@ -2980,7 +2980,9 @@ export default function App() {
   const openNotif=async(n)=>{
     setNotifs(ns=>ns.map(x=>x.id===n.id?{...x,unread:false}:x));
     setUnread(u=>Math.max(0,u-1));
-    if(supabase) supabase.from("notifications").update({is_read:true}).eq("id",n.id);
+    // Await the save: a fire-and-forget write that never lands is why
+    // read alerts came back after a refresh.
+    if(supabase){ const {error}=await supabase.from("notifications").update({is_read:true}).eq("id",n.id); if(error) console.error("mark notif read",error); }
     if(n.type==="message"&&n.actorId){
       const existing=convos.find(c=>c.with.id===n.actorId);
       if(existing) openDM(null,existing);
@@ -2993,7 +2995,9 @@ export default function App() {
   const markAllNotifsRead=async()=>{
     setNotifs(ns=>ns.map(x=>({...x,unread:false})));
     setUnread(0);
-    if(supabase&&user?.id) supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false);
+    // Await the save and re-read from the database, so the badge reflects
+    // what actually stuck instead of clearing locally and coming back.
+    if(supabase&&user?.id){ const {error}=await supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false); if(error) console.error("mark all read",error); else loadNotifs(); }
   };
   // GDPR export: download everything the service holds about this account
   // as one JSON file. Reads only the user's own rows (RLS enforces this).
@@ -3079,7 +3083,8 @@ export default function App() {
   },[activeChat,authed]);
   const openDM=async(person,existingConvo)=>{
     if(existingConvo){
-      supabase.from("dm_reads").upsert({user_id:user.id,other_id:existingConvo.with.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"});
+      // Await the read save: if it never lands, the chat badge comes back.
+      const {error:readErr}=await supabase.from("dm_reads").upsert({user_id:user.id,other_id:existingConvo.with.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"}); if(readErr) console.error("dm_reads",readErr);
       const msgs=await loadMessagesFor(existingConvo.with.id);
       const full={...existingConvo,msgs};
       setActiveChat({type:"dm",data:full});
@@ -3087,7 +3092,7 @@ export default function App() {
       setMsgUnread(0);
     } else {
       if(!myStatus||!person.status)return;
-      supabase.from("dm_reads").upsert({user_id:user.id,other_id:person.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"});
+      const {error:readErr2}=await supabase.from("dm_reads").upsert({user_id:user.id,other_id:person.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"}); if(readErr2) console.error("dm_reads",readErr2);
       const existing=convos.find(c=>c.with.id===person.id);
       if(existing){
         const msgs=await loadMessagesFor(person.id);
