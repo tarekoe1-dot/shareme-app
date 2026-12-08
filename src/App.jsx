@@ -1557,6 +1557,18 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   );
 }
 
+// Time formatting, at module level so every screen can use it (including
+// ModerationScreen, which lives outside App). It used to be defined inside
+// App, which crashed the moderation list the moment a report rendered.
+const timeAgo = ts => {
+  if(!ts) return "just now";
+  const s = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
+  if(s < 60) return "just now";
+  if(s < 3600) return Math.floor(s / 60) + "m ago";
+  if(s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+};
+
 // ─── MODERATION SCREEN ────────────────────────────────────────
 // Admin-only: review reported posts, dismiss the report or remove the post.
 // Only the app owner has is_admin=true (set in the database), so ordinary
@@ -2735,14 +2747,6 @@ export default function App() {
   },[]);
 
   // ── Step 3: real posts from Supabase ────────────────────────
-  const timeAgo = ts => {
-    if(!ts) return "just now";
-    const s = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
-    if(s < 60) return "just now";
-    if(s < 3600) return Math.floor(s / 60) + "m ago";
-    if(s < 86400) return Math.floor(s / 3600) + "h ago";
-    return Math.floor(s / 86400) + "d ago";
-  };
   const initials = name => (name || "U").slice(0, 2).toUpperCase();
   const mapDbPost = (row, profilesById, commentsByPost, likesByPost) => {
     const prof = profilesById[row.user_id];
