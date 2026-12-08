@@ -1396,10 +1396,13 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const [instagram,setInstagram]=useState("");
   const [twitter,setTwitter]=useState("");
   const [facebook,setFacebook]=useState("");
-  // Verification
-  const [verifyStep,setVerifyStep]=useState("idle"); // idle | form | pending | verified
-  const [docFile,setDocFile]=useState(null);
-  const docRef=useRef(null);
+  // Verification is email-based only — ShareMe never asks for ID documents.
+  const [resent,setResent]=useState(false);
+  const resendEmail=async()=>{
+    if(!supabase||!user.email)return;
+    await supabase.auth.resend({type:"signup",email:user.email});
+    setResent(true);
+  };
   const pi={google:"🔵",apple:"⚫",facebook:"🔷",twitter:"✖",email:"✉️",phone:"📱"};
   const pl={google:"Google",apple:"Apple ID",facebook:"Facebook",twitter:"X",email:"Email",phone:"Phone"};
   // The privacy screen was never rendered — the button set showPrivacy but nothing opened.
@@ -1414,7 +1417,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
           <div style={{flex:1}}>
             <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
               <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18}}>{user.name}</span>
-              {verifyStep==="verified"&&<span style={{background:"rgba(61,220,132,.15)",color:C.green,border:"1px solid rgba(61,220,132,.3)",borderRadius:5,padding:"1px 7px",fontSize:10,fontWeight:700}}>✓ Verified</span>}
+              {user.emailConfirmed&&<span style={{background:"rgba(61,220,132,.15)",color:C.green,border:"1px solid rgba(61,220,132,.3)",borderRadius:5,padding:"1px 7px",fontSize:10,fontWeight:700}}>✓ Verified</span>}
             </div>
             <div style={{color:C.muted,fontSize:12,marginTop:2,display:"flex",alignItems:"center",gap:5}}><span>{pi[user.provider]||"👤"}</span><span>via {pl[user.provider]||"Social"}</span></div>
             <div style={{marginTop:8}}><TBadge id={tier} lg/></div>
@@ -1498,24 +1501,19 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         )}
       </div>
 
-      {/* Verification */}
+      {/* Verification — email only, no ID documents */}
       <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"14px",marginBottom:14}}>
         <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4,display:"flex",alignItems:"center",gap:7}}>
-          Account Verification {verifyStep==="verified"&&<span style={{color:C.green,fontSize:12}}>✓ Verified</span>}
+          Account Verification {user.emailConfirmed&&<span style={{color:C.green,fontSize:12}}>✓ Verified</span>}
         </div>
-        <div style={{color:C.muted,fontSize:12,marginBottom:12,lineHeight:1.6}}>Get a free ✓ verified checkmark by providing a valid ID or business document. <span style={{color:C.green}}>Free for all users.</span></div>
-        {verifyStep==="idle"&&<Btn onClick={()=>setVerifyStep("form")} style={{width:"100%",padding:10,fontSize:12}}>Get Verified — Free ✓</Btn>}
-        {verifyStep==="form"&&<>
-          <input ref={docRef} type="file" accept="image/*,.pdf" onChange={e=>{setDocFile(e.target.files[0]?.name);}} style={{display:"none"}}/>
-          <button onClick={()=>docRef.current?.click()} style={{width:"100%",padding:"13px 0",borderRadius:10,border:`2px dashed ${C.border}`,background:C.surface,cursor:"pointer",color:C.muted,fontSize:12,marginBottom:10,display:"flex",flexDirection:"column",alignItems:"center",gap:5}}>
-            <span style={{fontSize:22}}>📄</span>
-            {docFile?<span style={{color:C.green}}>✓ {docFile}</span>:<span>Upload ID or Business Document</span>}
-          </button>
-          <Btn onClick={()=>{if(docFile)setVerifyStep("pending");}} disabled={!docFile} style={{width:"100%",padding:10,fontSize:12}}>Submit for Review</Btn>
-        </>}
-        {verifyStep==="pending"&&<div style={{background:"rgba(245,200,66,.1)",border:`1px solid rgba(245,200,66,.3)`,borderRadius:9,padding:"10px 13px",fontSize:12,color:C.gold}}>⏳ Your document is under review. Usually takes 24–48 hours.</div>}
-        {verifyStep==="verified"&&<div style={{background:"rgba(61,220,132,.1)",border:"1px solid rgba(61,220,132,.3)",borderRadius:9,padding:"10px 13px",fontSize:12,color:C.green}}>✓ Your account is verified! The checkmark now appears on all your posts.</div>}
-        {/* Dev shortcut */}
+        {user.emailConfirmed?(
+          <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Your email is confirmed, so your account is verified. ShareMe never asks for ID documents or photos of them.</div>
+        ):(
+          <>
+            <div style={{color:C.muted,fontSize:12,marginBottom:12,lineHeight:1.6}}>Your email is not confirmed yet. Confirm it from the email we sent you to get the verified checkmark. We never ask for ID documents.</div>
+            <Btn onClick={resendEmail} style={{width:"100%",padding:10,fontSize:12}}>{resent?"Confirmation email sent ✓":"Resend confirmation email"}</Btn>
+          </>
+        )}
       </div>
 
       <button onClick={()=>setShowPrivacy(true)} style={{width:"100%",padding:13,borderRadius:11,background:C.card,border:`1px solid ${C.teal}`,color:C.teal,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:10}}>
@@ -2552,6 +2550,8 @@ export default function App() {
         setUser({
           id:session.user.id,
           name:session.user.user_metadata?.full_name||session.user.email?.split("@")[0]||"You",
+          email:session.user.email,
+          emailConfirmed:!!session.user.email_confirmed_at,
           provider:session.user.app_metadata?.provider||"email",
         });
         setAuthed(true);
@@ -2562,6 +2562,8 @@ export default function App() {
         setUser({
           id:session.user.id,
           name:session.user.user_metadata?.full_name||session.user.email?.split("@")[0]||"You",
+          email:session.user.email,
+          emailConfirmed:!!session.user.email_confirmed_at,
           provider:session.user.app_metadata?.provider||"email",
         });
         setAuthed(true);
