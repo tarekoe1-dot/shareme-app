@@ -1076,19 +1076,18 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
 
   const submit=()=>{
     if(!text.trim()||limitReached||charsLeft<0)return;
-    // Video means YouTube: the link must be a real YouTube video, so it
-    // can play inside ShareMe. A plain link must be a real http(s) URL.
-    if(type==="video"){
-      if(!youTubeId(link)){ setLinkErr("Paste a valid YouTube link (youtube.com or youtu.be)."); return; }
-    } else if(type==="link"&&link.trim()){
+    // No separate YouTube type any more: a Link post with a YouTube URL
+    // embeds and plays inside ShareMe, any other link must be a real
+    // http(s) URL and asks before opening.
+    if(type==="link"&&link.trim()){
       if(!safeHttpUrl(link)){ setLinkErr("Enter a valid link starting with http:// or https://"); return; }
     }
     const tagArr=tags.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
-    onPost({type,cat,content:text,link:(type==="link"||type==="video")?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+    onPost({type,cat,content:text,link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
     onClose();
   };
 
-  const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"],["video","🎬","YouTube"]];
+  const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"]];
 
   return (
     <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end"}}>
@@ -1104,7 +1103,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
         </div>
         {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. Upgrade for more shares.</div>}
         {/* Type selector */}
-        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:7,marginBottom:12}}>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:7,marginBottom:12}}>
           {types.map(([id,ico,lbl])=><button key={id} onClick={()=>{setType(id);setImgSrc(null);setLinkErr("");}} style={{padding:"8px 4px",borderRadius:9,cursor:"pointer",border:`1px solid ${type===id?C.accent:C.border}`,background:type===id?C.aS:C.surface,color:type===id?C.accent:C.muted,fontSize:10,fontWeight:600,fontFamily:"Syne,sans-serif",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}><span style={{fontSize:14}}>{ico}</span>{lbl}</button>)}
         </div>
         {/* Category */}
@@ -1137,8 +1136,8 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
           <Inp textarea rows={3} placeholder="What do you want to share?" value={text} onChange={e=>setText(e.target.value.slice(0,t.cl))} style={{paddingBottom:22}}/>
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
-        {(type==="link"||type==="video")&&<Inp placeholder={type==="video"?"YouTube link…":"URL / Link…"} value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
-        {type==="video"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Paste a YouTube link — the video plays inside ShareMe, no redirect.</div>}
+        {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
+        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>YouTube links play inside ShareMe, other links ask before opening.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
