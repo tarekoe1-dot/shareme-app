@@ -1355,7 +1355,7 @@ const LEGAL = {
     ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, and Stripe to process payments. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
-    ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time.\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
+    ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time. You can download a copy of your data yourself from your Profile (Download my data).\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
     ["8. Deleting your account","To delete your account and your data, go to your Profile, tap Delete my account and confirm. This permanently removes your account, posts, comments and likes. If that does not work for any reason, email tarekhelayil@hotmail.com from the address you signed up with and ask for deletion. We will confirm once it is done."],
     ["9. Children","ShareMe is for people aged 16 and over. We do not knowingly collect data from anyone younger. If you believe a child under 16 has created an account, contact us and we will close it."],
     ["10. Cookies and local storage","ShareMe uses only what is needed to keep you signed in, stored in your browser or device. We do not use advertising or tracking cookies."],
@@ -1381,7 +1381,7 @@ function LegalScreen({doc,onBack}) {
   );
 }
 
-function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved}) {
+function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState}) {
   // Real stats, computed from the user's own posts — matched by user id,
   // not by display name (names have spaces and capitals; ids do not lie).
   const myPosts = posts.filter(p=>p.uid===user?.id);
@@ -1525,6 +1525,13 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       <button onClick={()=>setShowPrivacy(true)} style={{width:"100%",padding:13,borderRadius:11,background:C.card,border:`1px solid ${C.teal}`,color:C.teal,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:10}}>
         👻 Location Privacy Settings
       </button>
+      {isAdmin&&<button onClick={onOpenModeration} style={{width:"100%",padding:13,borderRadius:11,background:C.card,border:`1px solid ${C.accent}`,color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:10}}>
+        🛡 Moderation {openReportCount>0?`· ${openReportCount} open`:""}
+      </button>}
+      <button onClick={onExportData} style={{width:"100%",padding:13,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:10}}>
+        ⬇ Download my data
+      </button>
+      {exportState&&<div style={{fontSize:11,color:C.muted,textAlign:"center",marginBottom:10}}>{exportState}</div>}
       <div style={{display:"flex",gap:9,marginBottom:10}}>
         <button onClick={()=>setLegal("terms")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>📄 Terms of Service</button>
         <button onClick={()=>setLegal("privacy")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🔒 Privacy Policy</button>
@@ -1546,6 +1553,98 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             {deleteError&&<div style={{fontSize:11,color:"#ff8fa0",marginTop:10,lineHeight:1.5}}>{deleteError}</div>}
           </div>}
       </div>
+    </div>
+  );
+}
+
+// ─── MODERATION SCREEN ────────────────────────────────────────
+// Admin-only: review reported posts, dismiss the report or remove the post.
+// Only the app owner has is_admin=true (set in the database), so ordinary
+// users never see this screen and cannot read other people's reports.
+function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
+  const [reports,setReports]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [filter,setFilter]=useState("open"); // open | resolved
+  const [error,setError]=useState(null);
+  const [confirmRemove,setConfirmRemove]=useState(null);
+  const load=async()=>{
+    setLoading(true); setError(null);
+    const {data,error}=await supabase.from("reports").select("id,reporter_id,post_id,reason,status,created_at").order("created_at",{ascending:false}).limit(100);
+    if(error){ console.error("load reports",error); setError("Could not load reports: "+(error.message||"please try again.")); setLoading(false); return; }
+    const rows=data||[];
+    const postIds=[...new Set(rows.map(r=>r.post_id))];
+    let postsById={};
+    if(postIds.length){
+      const {data:posts}=await supabase.from("posts").select("id,user_id,content,image_url,category,created_at").in("id",postIds);
+      postsById=Object.fromEntries((posts||[]).map(p=>[p.id,p]));
+    }
+    const personIds=[...new Set([...rows.map(r=>r.reporter_id),...Object.values(postsById).map(p=>p.user_id)])];
+    let names={};
+    if(personIds.length){
+      const {data:profs}=await supabase.from("profiles").select("id,username,display_name").in("id",personIds);
+      names=Object.fromEntries((profs||[]).map(p=>[p.id,p.username||p.display_name||"Someone"]));
+    }
+    setReports(rows.map(r=>({...r,post:postsById[r.post_id]||null,reporterName:names[r.reporter_id]||"Someone",authorName:postsById[r.post_id]?names[postsById[r.post_id].user_id]||"Someone":"(post already removed)"})));
+    setLoading(false);
+    if(onCountChange) onCountChange(rows.filter(r=>r.status==="open").length);
+  };
+  useEffect(()=>{ load(); },[]);
+  const setStatus=async(r,status)=>{
+    const {error}=await supabase.from("reports").update({status}).eq("id",r.id);
+    if(error){ setError("Could not update the report: "+(error.message||"please try again.")); return; }
+    load();
+  };
+  const removePost=async(r)=>{
+    if(!r.post_id) return;
+    const {error}=await supabase.from("posts").delete().eq("id",r.post_id);
+    if(error){ setError("Could not remove the post: "+(error.message||"please try again.")); return; }
+    if(onPostRemoved) onPostRemoved(r.post_id);
+    await supabase.from("reports").update({status:"resolved"}).eq("id",r.id);
+    setConfirmRemove(null);
+    load();
+  };
+  const shown=reports.filter(r=>filter==="open"?r.status==="open":r.status!=="open");
+  const openCount=reports.filter(r=>r.status==="open").length;
+  return(
+    <div style={{padding:"18px 14px 100px"}}>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:6}}>
+        <button onClick={onBack} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,width:32,height:32,cursor:"pointer",color:C.text,fontSize:15}}>←</button>
+        <div style={{flex:1}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:20}}>Moderation</div>
+          <div style={{color:C.muted,fontSize:12}}>Reported posts · {openCount} open</div>
+        </div>
+      </div>
+      <div style={{display:"flex",background:C.surface,borderRadius:11,padding:3,border:`1px solid ${C.border}`,margin:"14px 0"}}>
+        {[["open",`Open (${openCount})`],["resolved","Resolved"]].map(([id,label])=>(
+          <button key={id} onClick={()=>setFilter(id)} style={{flex:1,padding:"9px 0",border:"none",cursor:"pointer",borderRadius:9,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,background:filter===id?C.accent:"transparent",color:filter===id?"white":C.muted}}>{label}</button>
+        ))}
+      </div>
+      {error&&<div onClick={()=>setError(null)} style={{background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5,marginBottom:12}}>⚠️ {error} Tap to dismiss.</div>}
+      {loading?<div style={{textAlign:"center",color:C.muted,padding:"30px 0",fontSize:13}}>Loading reports…</div>
+      :shown.length===0?<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"20px 15px",textAlign:"center"}}>
+        <div style={{fontSize:24,marginBottom:8}}>🛡</div>
+        <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>{filter==="open"?"No open reports":"Nothing resolved yet"}</div>
+        <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>{filter==="open"?"When someone reports a post, it will show up here for review.":"Dismissed reports and removed posts will show up here."}</div>
+      </div>
+      :<div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {shown.map(r=>(
+          <div key={r.id} style={{background:C.card,border:`1px solid ${r.status==="open"?C.aG:C.border}`,borderRadius:13,padding:"13px 14px"}}>
+            <div style={{fontSize:13,lineHeight:1.55,marginBottom:8}}>{r.post?r.post.content:"(post already removed)"}</div>
+            {r.post?.image_url&&<img src={r.post.image_url} alt="" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
+            <div style={{fontSize:11,color:C.muted,lineHeight:1.7,marginBottom:10}}>
+              By @{r.authorName} · {r.post?.category||""} · {timeAgo(r.post?.created_at||r.created_at)}<br/>
+              Reported by @{r.reporterName} · {timeAgo(r.created_at)}<br/>
+              Reason: <span style={{color:C.text}}>{r.reason}</span> · Status: <span style={{color:r.status==="open"?C.accent:C.muted}}>{r.status}</span>
+            </div>
+            {r.status==="open"&&<div style={{display:"flex",gap:9}}>
+              <button onClick={()=>setStatus(r,"dismissed")} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"9px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Dismiss</button>
+              {confirmRemove===r.id
+                ?<button onClick={()=>removePost(r)} style={{flex:1,background:"#ff4d6d",border:"none",borderRadius:9,padding:"9px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Tap again to remove post</button>
+                :<button onClick={()=>setConfirmRemove(r.id)} style={{flex:1,background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:9,padding:"9px 0",cursor:"pointer",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Remove post</button>}
+            </div>}
+          </div>
+        ))}
+      </div>}
     </div>
   );
 }
@@ -2570,6 +2669,14 @@ export default function App() {
   const [notifs,setNotifs]=useState([]);
   const sessionStartRef=useRef(Date.now());
   const lastReadRef=useRef({});
+  // Moderation (admin only) and GDPR export.
+  const [showModeration,setShowModeration]=useState(false);
+  const [openReportCount,setOpenReportCount]=useState(0);
+  const [exportState,setExportState]=useState(null);
+  useEffect(()=>{
+    if(!authed||!profile?.is_admin||!supabase) return;
+    supabase.from("reports").select("id",{count:"exact",head:true}).eq("status","open").then(({count})=>setOpenReportCount(count||0));
+  },[authed,profile?.is_admin]);
   const lastPostTime=user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||null):null; // burst protection
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
@@ -2799,7 +2906,7 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,show_zone,round_timestamps,personal_mode,allow_exact_pin,free_to_chat").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,show_zone,round_timestamps,personal_mode,allow_exact_pin,free_to_chat,is_admin").eq("id",id).maybeSingle();
     if(data){
       setProfile(data);
       setPrivacySettings({
@@ -2896,6 +3003,31 @@ export default function App() {
     setNotifs(ns=>ns.map(x=>({...x,unread:false})));
     setUnread(0);
     if(supabase&&user?.id) supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false);
+  };
+  // GDPR export: download everything the service holds about this account
+  // as one JSON file. Reads only the user's own rows (RLS enforces this).
+  const exportMyData=async()=>{
+    if(!supabase||!user?.id) return;
+    setExportState("Preparing your download…");
+    try{
+      const [prof,myPosts,myComments,myLikes,myMessages,myNotifs,myReports,mySubs]=await Promise.all([
+        supabase.from("profiles").select("*").eq("id",user.id).maybeSingle(),
+        supabase.from("posts").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
+        supabase.from("comments").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
+        supabase.from("post_likes").select("*").eq("user_id",user.id),
+        supabase.from("messages").select("*").or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`).order("created_at",{ascending:false}),
+        supabase.from("notifications").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
+        supabase.from("reports").select("*").eq("reporter_id",user.id).order("created_at",{ascending:false}),
+        supabase.from("stripe_subscriptions").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
+      ]);
+      const data={exported_at:new Date().toISOString(),account:{id:user.id,email:user.email},profile:prof.data||null,posts:myPosts.data||[],comments:myComments.data||[],likes_given:myLikes.data||[],messages:myMessages.data||[],notifications:myNotifs.data||[],reports_filed:myReports.data||[],subscriptions:mySubs.data||[]};
+      const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url; a.download="shareme-my-data.json"; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),5000);
+      setExportState("Downloaded ✓");
+    }catch(e){ console.error("export data",e); setExportState("Could not prepare your download, please try again."); }
   };
 
   // DM handlers — messages live in the public.messages table now.
@@ -3073,7 +3205,8 @@ export default function App() {
             {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
               onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
-              privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>setProfile(pr=>({...pr,...p}))}/>} 
+              privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>setProfile(pr=>({...pr,...p}))}
+              isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState}/>} 
           </>}
         </div>
 
@@ -3096,6 +3229,11 @@ export default function App() {
       {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={setViewingProfile} isMine={detail.uid===user?.id} onDelete={deletePost}/>}
+      {showModeration&&(
+        <div className="mb" style={{position:"fixed",inset:0,zIndex:250,background:C.bg,overflowY:"auto"}}>
+          <ModerationScreen onBack={()=>setShowModeration(false)} onPostRemoved={id=>setPosts(ps=>ps.filter(p=>p.id!==id))} onCountChange={setOpenReportCount}/>
+        </div>
+      )}
       {/* Public profile overlay — slides over everything */}
       {viewingProfile&&(
         <div className="mb" style={{position:"fixed",inset:0,zIndex:250,background:C.bg,overflowY:"auto"}}>
