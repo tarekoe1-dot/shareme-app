@@ -1954,6 +1954,8 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
 // ─── UNIFIED CHAT TAB ─────────────────────────────────────────
 function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onViewProfile,nearby=[],loc,locationError,onRetryLocation}) {
   const [section,setSection]=useState("people"); // people | groups | channels | dms
+  // Land on DMs when there are unread messages, so the sender is visible at once.
+  useEffect(()=>{ if((convos||[]).some(c=>c.unread>0)) setSection("dms"); },[]);
   const t=gT(tier);
   const myGroup=groups.find(g=>g.owner===user?.name?.toLowerCase().replace(/ /g,"_"));
   const totalUnread=convos.reduce((a,c)=>a+(c.unread||0),0);
@@ -2154,8 +2156,8 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                     <div style={{position:"absolute",bottom:-2,right:-2,width:10,height:10,borderRadius:"50%",background:state==="active"?C.green:C.muted,border:`2px solid ${C.bg}`}}/>
                   </div>
                   <div style={{flex:1,minWidth:0}}>
-                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:2}}>
-                      <span style={{fontWeight:600,fontSize:13}}>@{c.with.user}</span>
+                    <div style={{display:"flex",justifyContent:"space-between",marginBottom:2,alignItems:"center"}}>
+                      <span style={{fontWeight:600,fontSize:13,display:"flex",alignItems:"center",gap:6,minWidth:0,overflow:"hidden"}}><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>@{c.with.user}</span>{c.unread>0&&<span style={{background:C.accent,color:"white",borderRadius:9,padding:"1px 7px",fontSize:10,fontWeight:700,flexShrink:0}}>{c.unread} new</span>}</span>
                       <span style={{fontSize:10,color:C.muted}}>{last?.time}</span>
                     </div>
                     <div style={{fontSize:12,color:c.unread>0?C.text:C.muted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{last?.mine?"You: ":""}{last?.text}</div>
@@ -2166,7 +2168,6 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                       {state==="inactive"&&"⚫ Out of range"}
                     </div>
                   </div>
-                  {c.unread>0&&<div style={{width:18,height:18,borderRadius:"50%",background:C.accent,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,color:"white",fontWeight:700,flexShrink:0}}>{c.unread}</div>}
                 </div>
               );
             })}
@@ -2679,8 +2680,6 @@ export default function App() {
   // Real alerts live in public.notifications. Unread DMs are messages that
   // arrived after this session started, or after the thread was last opened.
   const [notifs,setNotifs]=useState([]);
-  const sessionStartRef=useRef(Date.now());
-  const lastReadRef=useRef({});
   // Moderation (admin only) and GDPR export.
   const [showModeration,setShowModeration]=useState(false);
   const [openReportCount,setOpenReportCount]=useState(0);
@@ -3057,14 +3056,18 @@ export default function App() {
     if(!otherIds.length){ setConvos([]); return; }
     const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng").in("id",otherIds);
     const byId=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
+    // Per-chat read times from the database, so unread survives a reload.
+    // No row for a chat means it was never opened: every incoming message counts.
+    const {data:reads}=await supabase.from("dm_reads").select("other_id,last_read_at").eq("user_id",user.id);
+    const readByOther=Object.fromEntries((reads||[]).map(r=>[r.other_id,new Date(r.last_read_at).getTime()]));
     const list=otherIds.map(oid=>{
       const pr=byId[oid];
       const name=pr?.username||pr?.display_name||"user";
       const msgs=byOther[oid].slice().reverse().map(m=>({id:m.id,from:m.sender_id===user.id?"me":"them",text:m.content,time:timeAgo(m.created_at),mine:m.sender_id===user.id}));
       let dist=0;
       if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
-      const lr=lastReadRef.current[oid]||sessionStartRef.current;
-      const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&new Date(m.created_at).getTime()>lr).length;
+      const lr=readByOther[oid];
+      const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
       return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:unreadCount,graceUntil:null,active:true};
     });
     setConvos(list);
@@ -3091,7 +3094,7 @@ export default function App() {
   },[activeChat,authed]);
   const openDM=async(person,existingConvo)=>{
     if(existingConvo){
-      lastReadRef.current[existingConvo.with.id]=Date.now();
+      supabase.from("dm_reads").upsert({user_id:user.id,other_id:existingConvo.with.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"});
       const msgs=await loadMessagesFor(existingConvo.with.id);
       const full={...existingConvo,msgs};
       setActiveChat({type:"dm",data:full});
@@ -3099,7 +3102,7 @@ export default function App() {
       setMsgUnread(0);
     } else {
       if(!myStatus||!person.status)return;
-      lastReadRef.current[person.id]=Date.now();
+      supabase.from("dm_reads").upsert({user_id:user.id,other_id:person.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"});
       const existing=convos.find(c=>c.with.id===person.id);
       if(existing){
         const msgs=await loadMessagesFor(person.id);
