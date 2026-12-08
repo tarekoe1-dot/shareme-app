@@ -345,7 +345,7 @@ function AuthScreen({onAuth}) {
   );
   if(legal) return <LegalScreen doc={legal} onBack={()=>setLegal(null)}/>;
   return (
-    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:`radial-gradient(ellipse at 50% -20%,rgba(255,77,109,.18) 0%,${C.bg} 60%)`}}>
+    <div style={{minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:`radial-gradient(ellipse at 50% -20%,rgba(255,77,109,.18) 0%,${C.bg} 60%)`}}>
       <div style={{width:"100%",maxWidth:380}}>
         <div style={{textAlign:"center",marginBottom:30}}>
           <div style={{width:72,height:72,borderRadius:22,background:`linear-gradient(135deg,${C.accent},#c1121f)`,boxShadow:`0 10px 32px ${C.aG}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,margin:"0 auto 14px",animation:"fl 3s ease-in-out infinite"}}>◎</div>
@@ -1095,10 +1095,14 @@ function MapView({posts,loc,tier,locationError,onRetryLocation}) {
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
     posts.forEach(post=>{
       const isLocked=post.minT&&TI[post.minT]>TI[tier];
-      // Stable per-post offset: each post has one fixed approximate spot.
+      // Pin sits where the post was made (plus the small privacy offset),
+      // so it stays put when the viewer moves. Posts made before locations
+      // were stored fall back to the viewer's location plus the offset.
       const off=pinOffset(post.id);
-      const lat=loc.lat+off.dLat;
-      const lng=loc.lng+off.dLng;
+      const baseLat=post.lat!=null?post.lat:loc.lat;
+      const baseLng=post.lng!=null?post.lng:loc.lng;
+      const lat=baseLat+off.dLat;
+      const lng=baseLng+off.dLng;
       const cat=gC(post.cat);
       const color=isLocked?C.muted:cat.color||C.accent;
       const size=isLocked?9:13;
@@ -1122,7 +1126,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation}) {
   const t=gT(tier);
   const isReady=ready&&!!loc;
   return (
-    <div style={{position:"relative",height:"calc(100vh - 125px)"}}>
+    <div style={{position:"relative",height:"calc(100dvh - 125px)"}}>
       {!isReady&&<div style={{position:"absolute",inset:0,zIndex:20,background:C.bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:14}}>
         {locationError?(
           <>
@@ -1955,7 +1959,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
   };
 
   return(
-    <div style={{display:"flex",flexDirection:"column",height:"calc(100vh - 125px)"}}>
+    <div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 125px)"}}>
       {/* My status strip */}
       <div onClick={onStatusToggle} style={{background:myStatus?"rgba(61,220,132,.08)":C.surface,borderBottom:`1px solid ${myStatus?"rgba(61,220,132,.2)":C.border}`,padding:"10px 14px",display:"flex",alignItems:"center",gap:11,cursor:"pointer",transition:"all .2s",flexShrink:0}}>
         <div style={{width:36,height:36,borderRadius:11,background:myStatus?"rgba(61,220,132,.15)":C.card,border:`1px solid ${myStatus?C.green:C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,transition:"all .2s"}}>💬</div>
@@ -2175,7 +2179,7 @@ function GroupChatScreen({group,onBack,user,onLeave}) {
     setMsgs(p=>[...p,m]);setTxt("");
   };
   return(
-    <div style={{display:"flex",flexDirection:"column",height:"calc(100vh - 125px)"}}>
+    <div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 125px)"}}>
       <div style={{padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:11,background:C.bg,flexShrink:0}}>
         <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:20,padding:"0 4px"}}>←</button>
         <div style={{width:36,height:36,borderRadius:11,background:`linear-gradient(135deg,${C.purple},${C.blue})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>{group.emoji}</div>
@@ -2255,7 +2259,7 @@ function ChannelScreen({channel,onBack,onToggleFollow}) {
     {id:3,text:"New menu items added — come try them!",time:"3 days ago",likes:156},
   ];
   return(
-    <div style={{display:"flex",flexDirection:"column",height:"calc(100vh - 125px)"}}>
+    <div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 125px)"}}>
       <div style={{padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:11,background:C.bg,flexShrink:0}}>
         <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:20,padding:"0 4px"}}>←</button>
         <div style={{width:38,height:38,borderRadius:11,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>{channel.emoji}</div>
@@ -2309,7 +2313,7 @@ function ChatScreen({convo,onBack,onSend,myStatus}) {
 
   const person=convo.with;
   return (
-    <div style={{display:"flex",flexDirection:"column",height:"calc(100vh - 125px)"}}>
+    <div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 125px)"}}>
       {/* Header */}
       <div style={{padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:11,background:C.bg,flexShrink:0}}>
         <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:20,padding:"0 4px"}}>←</button>
@@ -2520,7 +2524,7 @@ function OnboardingScreen({onDone}) {
   ];
 
   return(
-    <div style={{minHeight:"100vh",background:C.bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:24,
+    <div style={{minHeight:"100dvh",background:C.bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:24,
       background:`radial-gradient(ellipse at 50% -10%,rgba(255,77,109,.12) 0%,${C.bg} 60%)`}}>
       <div style={{width:"100%",maxWidth:400}}>
         {/* Progress dots */}
@@ -2743,7 +2747,9 @@ export default function App() {
       isAd: !!row.is_ad, durH: row.duration_hours ?? 24,
       expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
       createdAt: row.created_at ? Date.parse(row.created_at) : Date.now(),
-      dist: pinDistKm(row.id), time: timeAgo(row.created_at),
+      lat: row.lat ?? null, lng: row.lng ?? null,
+      dist: (row.lat!=null&&row.lng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,row.lat,row.lng)*10)/10) : pinDistKm(row.id),
+      time: timeAgo(row.created_at),
       likes: (likesByPost[row.id] || []).length,
       likedByMe: (likesByPost[row.id] || []).some(l => l.user_id === user?.id),
       reach: 0, views: row.views || 0, isDemo: false,
@@ -2872,13 +2878,14 @@ export default function App() {
         user_id: user.id, type: p.type || "text", category: p.cat || "community",
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
+        lat: loc?.lat ?? null, lng: loc?.lng ?? null,
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
       }).select("id").single();
       if(error){ console.error("create post", error); setPostError("Could not save your post: "+(error.message||"please try again.")); return; }
       if(data?.id) dbId = data.id;
     }
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
   };
   // ── Step 4: the paid tier comes from profiles.tier, which only the
   // Stripe webhook changes after a confirmed payment. The app never
@@ -3148,7 +3155,7 @@ export default function App() {
   return (
     <>
       <GS/>
-      <div style={{minHeight:"100vh",background:C.bg,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column"}}>
+      <div style={{minHeight:"100dvh",background:C.bg,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column"}}>
         {upConf&&<div style={{position:"fixed",top:14,left:"50%",transform:"translateX(-50%)",zIndex:300,background:gT(upConf).cs,border:`1px solid ${gT(upConf).color}`,borderRadius:10,padding:"8px 14px",display:"flex",alignItems:"center",gap:7,boxShadow:`0 8px 22px ${gT(upConf).color}44`,animation:"fU .4s ease both",whiteSpace:"nowrap"}}>
           <span style={{fontSize:14}}>{gT(upConf).icon}</span>
           <span style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,color:gT(upConf).color}}>Upgraded to {gT(upConf).name}!</span>
