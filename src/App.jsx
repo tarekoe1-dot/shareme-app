@@ -382,20 +382,32 @@ function Checkout({item,onClose}) {
 }
 
 // ─── REPORT MODAL ─────────────────────────────────────────────
-function ReportModal({onClose}) {
+function ReportModal({postId,onClose}) {
   const [r,setR]=useState("");
+  const [done,setDone]=useState(false);
+  const [failed,setFailed]=useState(false);
   const opts=["Spam or advertising","Inappropriate content","Misleading info","Harassment","Other"];
+  const submit=async()=>{
+    if(!r||done)return;
+    try{
+      const {data:{user}}=await supabase.auth.getUser();
+      const {error}=await supabase.from("reports").insert({reporter_id:user?.id||null,post_id:postId,reason:r});
+      if(error) throw error;
+      setDone(true);
+    }catch(e){ console.error("Report failed:",e); setFailed(true); }
+  };
   return (
     <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:500,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"center",justifyContent:"center",padding:24}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:360,background:C.card,borderRadius:18,border:`1px solid ${C.border}`,padding:22}}>
         <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,marginBottom:5}}>Report Content</div>
-        <div style={{color:C.muted,fontSize:13,marginBottom:16}}>Help us keep ShareMe safe.</div>
-        <div style={{display:"flex",flexDirection:"column",gap:7,marginBottom:16}}>
+        <div style={{color:C.muted,fontSize:13,marginBottom:16}}>{done?"Thanks, we will review this report.":"Help us keep ShareMe safe."}</div>
+        {!done&&<div style={{display:"flex",flexDirection:"column",gap:7,marginBottom:16}}>
           {opts.map(o=><button key={o} onClick={()=>setR(o)} style={{background:r===o?C.aS:C.surface,border:`1px solid ${r===o?C.accent:C.border}`,borderRadius:10,padding:"11px 14px",cursor:"pointer",color:r===o?C.accent:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,textAlign:"left",transition:"all .15s"}}>{o}</button>)}
-        </div>
+        </div>}
+        {failed&&<div style={{color:C.accent,fontSize:12,marginBottom:10}}>Could not send the report. Please try again.</div>}
         <div style={{display:"flex",gap:9}}>
-          <Btn ghost onClick={onClose} style={{flex:1,padding:11}}>Cancel</Btn>
-          <Btn onClick={()=>{if(r)onClose();}} style={{flex:1,padding:11,opacity:r?1:.4}}>Submit</Btn>
+          <Btn ghost onClick={onClose} style={{flex:1,padding:11}}>{done?"Close":"Cancel"}</Btn>
+          {!done&&<Btn onClick={submit} style={{flex:1,padding:11,opacity:r?1:.4}}>Submit</Btn>}
         </div>
       </div>
     </div>
@@ -553,7 +565,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile}) {
           </div>
         </div>
       </div>
-      {report&&<ReportModal onClose={()=>setReport(false)}/>}
+      {report&&<ReportModal postId={p.id} onClose={()=>setReport(false)}/>}
     </div>
   );
 }
