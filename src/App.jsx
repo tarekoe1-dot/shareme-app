@@ -2673,10 +2673,6 @@ export default function App() {
   const [showModeration,setShowModeration]=useState(false);
   const [openReportCount,setOpenReportCount]=useState(0);
   const [exportState,setExportState]=useState(null);
-  useEffect(()=>{
-    if(!authed||!profile?.is_admin||!supabase) return;
-    supabase.from("reports").select("id",{count:"exact",head:true}).eq("status","open").then(({count})=>setOpenReportCount(count||0));
-  },[authed,profile?.is_admin]);
   const lastPostTime=user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||null):null; // burst protection
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
@@ -2901,6 +2897,13 @@ export default function App() {
   // grants a paid tier itself.
   const [returnedFromCheckout,setReturnedFromCheckout]=useState(false);
   const [profile,setProfile]=useState(null);
+  // Open-report count for the admin Moderation button. This effect must live
+  // after the profile state above: it reads profile.is_admin, and reading
+  // it any earlier in this component crashes the first render (blank page).
+  useEffect(()=>{
+    if(!authed||!profile?.is_admin||!supabase) return;
+    supabase.from("reports").select("id",{count:"exact",head:true}).eq("status","open").then(({count})=>setOpenReportCount(count||0));
+  },[authed,profile?.is_admin]);
   // ── Settings: the profile row is the source of truth for bio, links
   // and privacy choices — they now save to the database, not local state.
   const loadProfile=async(uid)=>{
