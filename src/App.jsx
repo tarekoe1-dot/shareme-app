@@ -1378,9 +1378,9 @@ function LegalScreen({doc,onBack}) {
 }
 
 function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved}) {
-  // Real stats, computed from the user's own posts — nothing hardcoded.
-  const myName = user.name.toLowerCase().replace(/ /g,"_");
-  const myPosts = posts.filter(p=>p.user===myName);
+  // Real stats, computed from the user's own posts — matched by user id,
+  // not by display name (names have spaces and capitals; ids do not lie).
+  const myPosts = posts.filter(p=>p.uid===user?.id);
   const activePosts = myPosts.filter(p=>!p.expiresAt || p.expiresAt > Date.now());
   const statPosts = myPosts.length;
   const statLikes = myPosts.reduce((a,p)=>a+(p.likes||0),0);
