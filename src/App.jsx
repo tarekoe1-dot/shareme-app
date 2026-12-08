@@ -1314,7 +1314,15 @@ function UpgradeScreen({tier,onSelect}) {
 }
 
 // ─── PROFILE SCREEN ───────────────────────────────────────────
-function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate}) {
+function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[]}) {
+  // Real stats, computed from the user's own posts — nothing hardcoded.
+  const myName = user.name.toLowerCase().replace(/ /g,"_");
+  const myPosts = posts.filter(p=>p.user===myName);
+  const activePosts = myPosts.filter(p=>!p.expiresAt || p.expiresAt > Date.now());
+  const statPosts = myPosts.length;
+  const statLikes = myPosts.reduce((a,p)=>a+(p.likes||0),0);
+  const statComments = myPosts.reduce((a,p)=>a+((p.comments||[]).length||0),0);
+  const statViews = myPosts.reduce((a,p)=>a+(p.views||0),0);
   const t=gT(tier);
   const [editing,setEditing]=useState(false);
   const [showPrivacy,setShowPrivacy]=useState(false);
@@ -1371,14 +1379,12 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         <div style={{fontSize:11,color:C.muted,fontWeight:600,marginBottom:8}}>YOUR STATS</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:9}}>
           {[
-            {icon:"📝",label:"Posts shared",   value:"3",     color:t.color},
-            {icon:"❤️",label:"Total likes",    value:"402",   color:C.accent},
-            {icon:"💬",label:"Comments",        value:"42",    color:C.purple},
-            {icon:"👁", label:"Total views",    value:"1,886", color:C.blue},
-            {icon:"🔗",label:"Link clicks",    value:"312",   color:C.teal},
+            {icon:"📝",label:"Posts shared",   value:String(statPosts),   color:t.color},
+            {icon:"❤️",label:"Total likes",    value:String(statLikes),   color:C.accent},
+            {icon:"💬",label:"Comments",        value:String(statComments),color:C.purple},
+            {icon:"👁", label:"Total views",    value:String(statViews),   color:C.blue},
             {icon:"◉", label:"Max reach",      value:t.r===Infinity?"∞ World":`${t.r} km`, color:C.green},
-            {icon:"⚡",label:"Active posts",   value:"2",     color:C.orange},
-            {icon:"🏆",label:"Longest post",   value:"6 days",color:C.gold},
+            {icon:"⚡",label:"Active posts",   value:String(activePosts.length), color:C.orange},
           ].map(s=>(
             <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:"13px 14px",display:"flex",alignItems:"center",gap:11}}>
               <div style={{width:36,height:36,borderRadius:10,background:`${s.color}15`,border:`1px solid ${s.color}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>{s.icon}</div>
@@ -2741,7 +2747,7 @@ export default function App() {
             )}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
             {tab==="upgrade" &&<UpgradeScreen tier={tier} onSelect={selectTier}/>}
-            {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} myStatus={myStatus}
+            {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
               onStatusToggle={()=>{setMyStatus(s=>!s);setPrivacySettings(p=>({...p,freeToChat:!p.freeToChat}));}}
               privacySettings={privacySettings} onPrivacyUpdate={s=>{setPrivacySettings(s);setMyStatus(s.freeToChat);}}/>}
             {tab==="metrics" &&<MetricsScreen tier={tier}/>}
