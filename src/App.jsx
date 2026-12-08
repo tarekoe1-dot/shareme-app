@@ -138,16 +138,19 @@ const haversineKm=(lat1,lng1,lat2,lng2)=>{
 const isPersonal = (post) => !post.isAd;
 
 // ─── LOCATION ZONES ──────────────────────────────────────────
-// Each zone has an id, label, radius in km, and the minimum tier required to use it
+// A zone is only how precise the pin looks — it no longer decides how
+// far a post travels (Dec 2026 rebuild: reach is the poster's tier).
+// Only two pin choices are offered when posting: a blurred area pin
+// (everyone) or an exact pin (City tier and above).
 const LOC_ZONES = [
-  { id:"exact",  label:"Exact spot",      desc:"Pin drops precisely here",          icon:"📍", km:0,    minTier:"city"     },
-  { id:"area",   label:"Area (~500m)",    desc:"Shown within a 500m neighbourhood", icon:"◎",  km:0.5,  minTier:"free"     },
-  { id:"local",  label:"Neighbourhood",   desc:"Visible across ~5 km",              icon:"◉",  km:5,    minTier:"free"     },
-  { id:"city",   label:"City zone",       desc:"Anchored to your city area",        icon:"⬡",  km:50,   minTier:"city"     },
-  { id:"region", label:"Region / Country",desc:"Broad national reach",              icon:"◈",  km:500,  minTier:"country"  },
-  { id:"global", label:"Global",          desc:"No location anchor",                icon:"✦",  km:Infinity, minTier:"world"},
+  { id:"area",   label:"Area (~500m)", desc:"Pin is blurred to your neighbourhood", icon:"◎", minTier:"free" },
+  { id:"exact",  label:"Exact spot",   desc:"Pin drops precisely here",             icon:"📍", minTier:"city" },
 ];
-const gZ = id => LOC_ZONES.find(z=>z.id===id) || LOC_ZONES[1]; // default = area
+// Reach (km) of the zones posts could be made with before the rebuild —
+// only a fallback for old posts with no stored reach_km.
+const OLD_ZONE_KM = { exact:0, area:0.5, local:5, city:50, region:500, global:Infinity };
+const zoneKm = id => OLD_ZONE_KM[id] ?? 0.5;
+const gZ = id => LOC_ZONES.find(z=>z.id===id) || LOC_ZONES[0]; // default = area
 
 // Distance band helper — returns human label instead of exact km
 const distBand = km => {
@@ -339,8 +342,19 @@ function AuthScreen({onAuth}) {
         ?await supabase.auth.signInWithPassword({email:em,password:pw})
         :await supabase.auth.signUp({email:em,password:pw,options:{emailRedirectTo:`${window.location.origin}${window.location.pathname}`,data:{full_name:nm||em.split("@")[0]}}});
       if(result.error){setAuthError(result.error.message);return;}
-      if(md==="signup"&&!result.data.session){
-        setAuthError("Check your email to confirm your account.");
+      if(md==="signup"){
+        if(result.data.session){
+          // Sign-up created a session straight away (email confirmation
+          // is off for this account/project): this is a new account, so
+          // go through the designed first-run path instead of the form
+          // silently vanishing into the feed. The auth listener also
+          // fires SIGNED_IN, which only sets the user/authed state.
+          if(onAuth) onAuth(result.data.user);
+        } else {
+          // No session yet: the account needs email confirmation. Stay
+          // on this form with the message — do not leave the screen.
+          setAuthError("Check your email to confirm your account.");
+        }
       }
     } catch(error) {
       setAuthError(error instanceof Error ? error.message : "Unable to contact the sign-in service. Please try again.");
@@ -686,31 +700,6 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
   const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike(post.id,!liked);};
   const cat=gC(post.cat);
-  const lt=gT(post.minT||"local");
-
-  // LOCKED CARD — shows teaser, upgrade prompt
-  if(post.minT&&TI[post.minT]>TI[tier]) {
-    return (
-      <div style={{background:C.card,border:`1px solid ${lt.color}33`,borderRadius:16,overflow:"hidden",position:"relative",marginBottom:isNextLocked?0:undefined}}>
-        {/* Blurred teaser */}
-        <div style={{filter:"blur(6px)",pointerEvents:"none",opacity:.4,padding:"12px 14px"}}>
-          <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:8}}>
-            <Av av={post.av} avatar={post.avatar} style={{width:36,height:36,borderRadius:10,background:`linear-gradient(135deg,${lt.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}/>
-            <div><div style={{fontSize:13,fontWeight:600}}>@{post.user}</div><div style={{fontSize:11,color:C.muted}}>{post.time}</div></div>
-          </div>
-          <p style={{fontSize:14,lineHeight:1.5}}>{post.content.slice(0,60)}…</p>
-        </div>
-        {/* Unlock overlay */}
-        <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:8,background:"rgba(8,8,14,.6)",backdropFilter:"blur(2px)"}}>
-          <div style={{fontSize:22}}>{lt.icon}</div>
-          <TBadge id={lt.id} lg/>
-          <div style={{color:C.muted,fontSize:12,textAlign:"center",maxWidth:200,lineHeight:1.5}}>
-            {post.dist} km away · Upgrade to <b style={{color:lt.color}}>{lt.name}</b> to unlock
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="pc" onClick={()=>onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
@@ -755,23 +744,19 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const t=gT(tier);
 
   // ── Nearby feed logic ──────────────────────────────────────
-  // Reach: the Nearby feed only shows posts within your tier's radius, so
-  // a free-tier user far away never sees a post made here.
-  // A post is visible when EITHER side can reach it: the viewer sees
-  // everything within their own tier radius, and a post also travels as
-  // far as its own reach (the wider of the zone its poster picked and
-  // the poster's tier radius, stored on the post at creation). Before
-  // this, only the viewer's radius counted, so a World user's post was
-  // invisible to a far-away Free user even though the poster paid for
-  // global reach.
-  const postReach=p=>Math.max(p.reachKm ?? 0, (gZ(p.locZone).km ?? 0.5));
-  const inReach=p=>(p.dist||0)<=Math.max(t.r,postReach(p));
-  const unlocked=posts.filter(p=>!p.minT||TI[p.minT]<=TI[tier]);
-  const locked=posts.filter(p=>p.minT&&TI[p.minT]>TI[tier]&&inReach(p));
-  const nextLocked=[...locked].sort((a,b)=>a.dist-b.dist)[0];
+  // ONE RULE (Dec 2026 rebuild): a post travels as far as its poster
+  // paid for. Reach is stored on the post at creation as reachKm (the
+  // poster's tier radius: Free 1 km, Local 5, City 50, Region 500,
+  // Continent 5000, World everywhere = 20000). Your own tier never
+  // decides what you see — a Free user next to a World user sees the
+  // same posts. Old posts with no stored reach fall back to the reach
+  // of the zone they were posted with. A post with no measurable
+  // distance counts as right here, so it still shows.
+  const postReach=p=>p.reachKm ?? zoneKm(p.locZone);
+  const inReach=p=>(p.dist||0)<=postReach(p);
   const isExp=p=>p.expiresAt&&fmtExpiry(p.expiresAt)?.expired===true;
-  const live=unlocked.filter(p=>!isExp(p));
-  const expiredPosts=unlocked.filter(isExp);
+  const live=posts.filter(p=>!isExp(p));
+  const expiredPosts=posts.filter(isExp);
 
   // Automatic moderation: only approved posts are shown, plus your own
   // posts that are still under review (shown with a yellow card outline).
@@ -796,14 +781,12 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   );
 
   // ── World feed logic ───────────────────────────────────────
-  // The World tab shows real approved posts from everywhere, with no
-  // radius limit — that is what the tab is for. It used to shuffle the
-  // old demo list, which is empty, so no real post ever appeared here.
-  // Same moderation and per-user rules as Nearby. The order is kept in
-  // state (a list of ids) so likes and approvals do not reshuffle the
-  // feed under the user; it rebuilds only when the visible set changes,
-  // or when Refresh is tapped.
-  const worldLive = live.filter(p=>p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
+  // The World tab shows only posts with global reach (World-tier
+  // posts). Same moderation and per-user rules as Nearby. The order is
+  // kept in state (a list of ids) so likes and approvals do not
+  // reshuffle the feed under the user; it rebuilds only when the
+  // visible set changes, or when Refresh is tapped.
+  const worldLive = live.filter(p=>postReach(p)>=20000&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
   const [worldOrder,setWorldOrder]=useState([]);
   const worldKey = worldLive.map(p=>p.id).join(",");
   useEffect(()=>{ setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id)); },[worldKey]);
@@ -856,12 +839,9 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
           <div style={{margin:"0 13px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span style={{color:C.muted,fontSize:12}}>
               <span style={{color:C.green,fontWeight:600}}>{loading?"Loading…":nearbyFiltered.length+" posts"}</span>
-              {" "}· {t.scope}
-              <span style={{color:C.muted,fontSize:10}}> ({t.rl})</span>
             </span>
             <div style={{display:"flex",gap:10}}>
               {expiredPosts.length>0&&<span style={{color:C.muted,fontSize:11}}>⏹ {expiredPosts.length} expired</span>}
-              {locked.length>0&&<span style={{color:C.muted,fontSize:11}}>🔒 {locked.length} locked</span>}
             </div>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
@@ -875,17 +855,11 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
               <div style={{textAlign:"center",padding:"40px 20px"}}>
                 <div style={{fontSize:36,marginBottom:12}}>📍</div>
                 <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:16,color:C.text,marginBottom:8}}>Nothing nearby yet</div>
-                <div style={{color:C.muted,fontSize:13,lineHeight:1.7,marginBottom:16}}>No posts in your {t.scope} right now. Check the 🌍 World feed to stay engaged, or be the first to share something here!</div>
+                <div style={{color:C.muted,fontSize:13,lineHeight:1.7,marginBottom:16}}>No posts reaching you right now. Check the 🌍 World feed to stay engaged, or be the first to share something here!</div>
                 <button onClick={()=>setFeedTab("world")} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:11,padding:"10px 22px",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Explore World Feed →</button>
               </div>
             )}
             {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers}/>)}
-            {/* Next locked teaser */}
-            {nextLocked&&cat==="all"&&!search&&<>
-              <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0"}}><div style={{flex:1,height:1,background:C.border}}/><span style={{color:C.muted,fontSize:10,whiteSpace:"nowrap"}}>beyond your {t.scope}</span><div style={{flex:1,height:1,background:C.border}}/></div>
-              <PostCard post={nextLocked} onOpen={()=>{}} onLike={()=>{}} tier={tier} isNextLocked/>
-              {locked.length>1&&<div style={{textAlign:"center",padding:"10px 0",color:C.muted,fontSize:12}}>+ {locked.length-1} more locked · <span style={{color:C.accent,cursor:"pointer"}}>Upgrade to {TIERS[TI[tier]+1]?.scope||"World"}</span></div>}
-            </>}
             {/* Expired posts dimmed */}
             {expiredPosts.length>0&&cat==="all"&&!search&&<>
               <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0"}}><div style={{flex:1,height:1,background:C.border}}/><span style={{color:C.muted,fontSize:10,whiteSpace:"nowrap"}}>expired</span><div style={{flex:1,height:1,background:C.border}}/></div>
@@ -1185,33 +1159,33 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
     // Post markers
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
     posts.forEach(post=>{
-      // Same rule as the feed: visible when either the viewer's radius or
-      // the post's own reach covers it.
-      const reach=Math.max(t.r, Math.max(post.reachKm ?? 0, (gZ(post.locZone).km ?? 0.5)));
-      if((post.dist||0)>reach) return; // outside reach
-      const isLocked=post.minT&&TI[post.minT]>TI[tier];
+      // Same rule as the feed: a post shows when the viewer is within the
+      // poster's reach. Posts with no location of their own sit where
+      // their author was last seen, so they still have a pin.
+      const reach=post.reachKm ?? zoneKm(post.locZone);
+      if((post.dist||0)>reach) return; // beyond the poster's reach
       // Pin sits where the post was made (plus the small privacy offset),
-      // so it stays put when the viewer moves. Posts made before locations
-      // were stored fall back to the viewer's location plus the offset.
+      // so it stays put when the viewer moves. Posts with no location
+      // anywhere fall back to the viewer's location plus the offset.
       const off=pinOffset(post.id);
       const baseLat=post.lat!=null?post.lat:loc.lat;
       const baseLng=post.lng!=null?post.lng:loc.lng;
       const lat=baseLat+off.dLat;
       const lng=baseLng+off.dLng;
       const cat=gC(post.cat);
-      const color=isLocked?C.muted:cat.color||C.accent;
-      const size=isLocked?9:13;
+      const color=cat.color||C.accent;
+      const size=13;
       const el=document.createElement("div");
-      el.style.cssText=`width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid ${C.bg};opacity:${isLocked?.35:.95};box-shadow:0 0 0 2px ${color}44,0 2px 6px rgba(0,0,0,.4);${isLocked?"":"cursor:pointer;"}transition:transform .15s;`;
-      if(!isLocked)el.addEventListener("mouseenter",()=>{el.style.transform="scale(1.4)";});
-      if(!isLocked)el.addEventListener("mouseleave",()=>{el.style.transform="scale(1)";});
+      el.style.cssText=`width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid ${C.bg};opacity:.95;box-shadow:0 0 0 2px ${color}44,0 2px 6px rgba(0,0,0,.4);cursor:pointer;transition:transform .15s;`;
+      el.addEventListener("mouseenter",()=>{el.style.transform="scale(1.4)";});
+      el.addEventListener("mouseleave",()=>{el.style.transform="scale(1)";});
       const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4]}).setContent(`
         <div style="padding:11px 13px;font-family:'DM Sans',sans-serif">
           <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
           <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
           <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
-          <div style="margin-top:7px;font-size:10px;color:${isLocked?C.muted:C.teal}">${isLocked?"🔒 Upgrade to unlock":"◉ approx. location"}</div>
-          ${isLocked?"":`<button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>`}
+          <div style="margin-top:7px;font-size:10px;color:${C.teal}">◉ approx. location</div>
+          <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
         </div>`);
       const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]})}).bindPopup(pop).addTo(map);
       // Leaflet popups are plain HTML, so the button needs a handler wired
@@ -1259,7 +1233,7 @@ function BoostScreen({posts,tier}) {
   const [checkout,setCheckout]=useState(null);
   const [boosted,setBoosted]=useState({});
   const [selectedPost,setSelectedPost]=useState(null);
-  const unlocked=posts.filter(p=>!p.minT||TI[p.minT]<=TI[tier]);
+  const unlocked=posts; // no locked posts any more: every post is visible to every tier within its reach
 
   return (
     <div style={{padding:"18px 14px 100px"}}>
@@ -1470,7 +1444,7 @@ function LegalScreen({doc,onBack}) {
   );
 }
 
-function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState,launchUntil,isLaunchOffer}) {
+function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState,launchUntil,isLaunchOffer,onSignOut}) {
   // Real stats, computed from the user's own posts — matched by user id,
   // not by display name (names have spaces and capitals; ids do not lie).
   const myPosts = posts.filter(p=>p.uid===user?.id);
@@ -1552,7 +1526,12 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       const {data:{session}}=await supabase.auth.getSession();
       const res=await fetch("https://beviaptrjwywlhwkosyz.supabase.co/functions/v1/delete-account",{method:"POST",headers:{Authorization:"Bearer "+(session?.access_token||""),apikey:supabase.supabaseKey,"Content-Type":"application/json"}});
       if(!res.ok) throw new Error("delete failed");
-      await supabase.auth.signOut();
+      // Sign out after deletion. The default (global) sign-out keeps the
+      // local session if the server revoke fails, so fall back to a
+      // local sign-out, which always clears this device. The auth
+      // listener then clears the signed-in UI.
+      const {error:soErr}=await supabase.auth.signOut();
+      if(soErr) await supabase.auth.signOut({scope:"local"});
     }catch(e){ console.error("delete account",e); setDeleteError("Could not delete your account. Please try again."); }
     setDeletingAccount(false);
   };
@@ -1681,7 +1660,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       </div>
       <button onClick={()=>onTab("upgrade")} className="btn-primary" style={{width:"100%",padding:13,borderRadius:11,background:`linear-gradient(135deg,${C.accent},${C.purple})`,border:"none",color:"white",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:`0 4px 14px ${C.aG}`}}>Upgrade Plan ✦</button>
       <div style={{display:"flex",gap:9,marginTop:10}}>
-        <button onClick={async()=>{ if(supabase) await supabase.auth.signOut(); }} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🚪 Sign out</button>
+        <button onClick={async()=>{ if(onSignOut) await onSignOut(); else if(supabase) await supabase.auth.signOut({scope:"local"}); }} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🚪 Sign out</button>
       </div>
       <div style={{marginTop:10}}>
         {!confirmDeleteAccount
@@ -2857,6 +2836,7 @@ function BroadcastSettingsScreen({bprefs,onUpdate,onBack,tier}) {
 // ─── APP ──────────────────────────────────────────────────────
 export default function App() {
   const [authed,setAuthed]=useState(false);
+  const [authReady,setAuthReady]=useState(false); // true once the stored session (if any) has been checked
   const [user,setUser]=useState(null);
   const [tab,setTab]=useState("feed");
   const [tier,setTier]=useState("free");
@@ -2912,8 +2892,50 @@ export default function App() {
       setReturnedFromCheckout(true);
     }
   },[]);
+  // Clear every piece of per-user state when the session ends, so the
+  // previous account's profile, posts, chats, alerts and settings can
+  // never survive a sign-out and leak into the next sign-in. (This only
+  // runs from auth callbacks / sign-out taps, i.e. after first render,
+  // so referencing setters declared below it is safe — the same pattern
+  // the auth effect below already uses for refreshTier/loadProfile.)
+  const resetLocalSession=()=>{
+    setUser(null); setAuthed(false); setTier("free"); setLaunchUntil(null);
+    setProfile(null);
+    setPosts(INIT_POSTS); setPostsLoading(true);
+    setConvos(INIT_CONVOS); setGroups(INIT_GROUPS); setChannels(INIT_CHANNELS);
+    setNotifs([]); setUnread(0); setMsgUnread(0);
+    setNearby([]); setLoc(null); setLocationError(false);
+    setDetail(null); setLikersFor(null); setViewingProfile(null);
+    setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false);
+    setActiveChat(null); setTab("feed");
+    setMyStatus(false);
+    setPrivacySettings({defaultZone:"area",freeToChat:false,showZoneOnPost:true,roundTimestamps:true,personalMode:true,allowExactPin:false});
+    setBprefs({...DEFAULT_BPREFS});
+    setOpenReportCount(0); setExportState(null); setUpConf(null); setToast(null); setPostError(null); setReturnedFromCheckout(false);
+  };
+  // Sign out, and make sure this device actually ends up signed out.
+  // supabase.auth.signOut() defaults to global scope: it revokes the
+  // session on the server first, and if that request fails (offline,
+  // expired/invalid token, server error) it returns an error and KEEPS
+  // the local session, so no SIGNED_OUT event fires and the app stays
+  // signed in — which is why sign-out sometimes did nothing. A
+  // local-scope sign-out removes the session from this device first, so
+  // it always clears this device; try the global revoke first so other
+  // devices are signed out too when possible. Either way, clear the
+  // local UI state: once the user asked to sign out, the app must never
+  // stay on their account.
+  const handleSignOut=async()=>{
+    if(supabase){
+      try{
+        const {error}=await supabase.auth.signOut();
+        if(error){ const r2=await supabase.auth.signOut({scope:"local"}); if(r2.error) console.error("sign out",r2.error); }
+      }catch(e){ console.error("sign out",e); }
+    }
+    resetLocalSession();
+  };
+
   useEffect(()=>{
-    if(!supabase)return;
+    if(!supabase){ setAuthReady(true); return; }
     supabase.auth.getSession().then(({data})=>{
       const session=data.session;
       if(session?.user){
@@ -2928,8 +2950,13 @@ export default function App() {
         refreshTier(session.user.id);
         loadProfile(session.user.id);
       }
-    });
-    const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
+    }).catch(e=>console.error("get session",e)).finally(()=>setAuthReady(true));
+    // Only a session-carrying event signs the user in, and only
+    // SIGNED_OUT (or the initial check finding no session) signs them
+    // out. Any other event without a session must not clear the UI: the
+    // listener can fire while the user is mid-sign-up, and clearing
+    // authed there unmounted the form from under them.
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
       if(session?.user){
         setUser({
           id:session.user.id,
@@ -2941,11 +2968,8 @@ export default function App() {
         setAuthed(true);
         refreshTier(session.user.id);
         loadProfile(session.user.id);
-      }else{
-        setUser(null);
-        setAuthed(false);
-        setTier("free");
-        setLaunchUntil(null);
+      }else if(event==="SIGNED_OUT"||event==="INITIAL_SESSION"){
+        resetLocalSession();
       }
     });
     return()=>subscription.unsubscribe();
@@ -2956,6 +2980,11 @@ export default function App() {
   const mapDbPost = (row, profilesById, commentsByPost, likesByPost) => {
     const prof = profilesById[row.user_id];
     const uname = prof?.username || prof?.display_name || "user";
+    // Where the post sits: its own coordinates, else where its author was
+    // last seen, so the one visibility rule still works for posts made
+    // without a location. If neither exists the post has no place.
+    const plat = row.lat ?? prof?.last_lat ?? null;
+    const plng = row.lng ?? prof?.last_lng ?? null;
     return {
       id: row.id, uid: row.user_id, user: uname, av: initials(uname), avatar: prof?.avatar_url || null,
       type: row.type || "text", cat: row.category || "community",
@@ -2964,10 +2993,10 @@ export default function App() {
       isAd: !!row.is_ad, durH: row.duration_hours ?? 24,
       expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
       createdAt: row.created_at ? Date.parse(row.created_at) : Date.now(),
-      lat: row.lat ?? null, lng: row.lng ?? null,
-      locZone: row.loc_zone || "area", // the reach the poster chose (area/local/city/region/global)
-      reachKm: row.reach_km ?? (gZ(row.loc_zone || "area").km ?? 0.5), // how far this post reaches (stored at creation)
-      dist: (row.lat!=null&&row.lng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,row.lat,row.lng)*10)/10) : null, // no stored location (or no viewer location): show unknown, never a fake 0.1 km
+      lat: plat, lng: plng,
+      locZone: row.loc_zone || "area", // pin precision only now (area/exact); old zones still resolve
+      reachKm: row.reach_km ?? zoneKm(row.loc_zone || "area"), // how far this post travels (stored at creation)
+      dist: (plat!=null&&plng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,plat,plng)*10)/10) : null, // no stored location (or no viewer location): show unknown, never a fake 0.1 km
       time: timeAgo(row.created_at),
       likes: (likesByPost[row.id] || []).length,
       likedByMe: (likesByPost[row.id] || []).some(l => l.user_id === user?.id),
@@ -2988,7 +3017,7 @@ export default function App() {
         .select("*").order("created_at", {ascending:false}).limit(50);
       if(error || cancelled) { if(error) console.error("load posts", error); if(!cancelled) setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
-      const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
+      const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
       const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
       const postIds = (rows || []).map(r=>r.id);
       const {data: cmts} = postIds.length
@@ -3091,10 +3120,11 @@ export default function App() {
     const t=gT(tier);
     const burst=canPost(lastPostTime,t.burstMins);
     if(!burst.ok) return;
-    // How far this post reaches: the wider of the zone the poster picked
-    // and their own tier radius. A World post reaches everywhere (stored
-    // as 20000 km — JSON has no Infinity, same trap as the People list).
-    const reachKm = Math.max(t.r, (gZ(p.locZone).km ?? 0.5));
+    // One rule: a post travels as far as its poster paid for — the
+    // poster's tier radius. The zone no longer affects reach; it only
+    // decides how precise the pin looks. World is stored as 20000 km —
+    // JSON has no Infinity, same trap as the People list.
+    const reachKm = t.r;
     const uname = user.name.toLowerCase().replace(/ /g,"_");
     let imageUrl;
     // Upload a photo to Supabase Storage instead of keeping it in memory.
@@ -3419,6 +3449,11 @@ export default function App() {
     {id:"profile", icon:"○",  label:"Profile"},
   ];
 
+  // Do not show the sign-in form until the stored session has been
+  // checked: without this the form renders first (authed starts false),
+  // then vanishes on its own a moment later when a stored session is
+  // recovered/refreshed — which reads as the form closing by itself.
+  if(!authReady) return <><GS/><div style={{minHeight:"100dvh",display:"flex",alignItems:"center",justifyContent:"center",background:C.bg,color:C.muted,fontSize:13}}>Loading…</div></>;
   if(!authed) return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/></>;
   if(showOnboarding) return <><GS/><OnboardingScreen onDone={p=>{setBprefs(p);setShowOnboarding(false);}}/></>;
 
@@ -3482,7 +3517,7 @@ export default function App() {
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
               onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>{setProfile(pr=>({...pr,...p})); if(p.avatar_url!==undefined) setPosts(ps=>ps.map(po=>po.uid===user.id?{...po,avatar:p.avatar_url}:po));}}
-              isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>} 
+              isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer} onSignOut={handleSignOut}/>} 
           </>}
         </div>
 
