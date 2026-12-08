@@ -24,6 +24,21 @@ const TIERS = [
 const TI = Object.fromEntries(TIERS.map((t,i)=>[t.id,i]));
 const gT = id => TIERS.find(t=>t.id===id)||TIERS[0];
 
+// ─── LAUNCH OFFER ─────────────────────────────────────────────
+// New accounts get Local free for 3 months from sign-up, then fall back
+// to Free unless they subscribe. The grant lives in the database, not
+// in the app: handle_new_user() sets profiles.launch_until to sign-up
+// + 3 months (see supabase-launch-offer.sql). The app only reads it and
+// derives the effective tier — it never grants a tier itself, exactly
+// like paid tiers, which only the Stripe webhook grants.
+// While the offer runs, upgrades and downgrades stay locked in
+// UpgradeScreen. After it ends, the effective tier is the paid tier
+// from profiles.tier (Free if none). No launch end date is set here:
+// new sign-ups keep getting the offer until the trigger is changed.
+const LAUNCH_TIER="local"; // the offer tier; the 3-month length lives in supabase-launch-offer.sql
+const fmtLaunchDate = d => { try{ return new Date(d).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}); }catch(e){ return ""; } };
+const launchIsActive = until => !!until && new Date(until).getTime() > Date.now();
+
 // Escape text before it goes into HTML (map popups) — post author names and
 // content come from other users, so they must never be injected raw.
 const escH = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -441,11 +456,8 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
   const [confirmDelete,setConfirmDelete]=useState(false);
   const [shared,setShared]=useState(false);
   const sharePost=async()=>{
-    const text=p.content+(p.link?" "+p.link:"")+" — via ShareMe";
-    try{
-      if(navigator.share){ await navigator.share({text}); }
-      else if(navigator.clipboard){ await navigator.clipboard.writeText(text); setShared(true); setTimeout(()=>setShared(false),2000); }
-    }catch(e){ /* share sheet dismissed */ }
+    const r=await doShare(p);
+    if(r==="copied"){ setShared(true); setTimeout(()=>setShared(false),2000); }
   };
   const cat=gC(p.cat);
   const toggle=()=>{setLiked(l=>!l);onLike(p.id,!liked);};
@@ -609,7 +621,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
 }
 
 // ─── POST CARD ────────────────────────────────────────────────
-function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
+function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare}) {
   const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike(post.id,!liked);};
   const cat=gC(post.cat);
@@ -662,6 +674,8 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} {post.likes}</button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>
+        <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
+        {post.mod==="pending"&&<span style={{fontSize:10,color:C.gold,background:"rgba(245,200,66,.1)",border:"1px solid rgba(245,200,66,.3)",borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>⏳ Under review</span>}
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
           if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px",fontWeight:600}}>♾️ Permanent</span>;
@@ -674,7 +688,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -682,12 +696,19 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const t=gT(tier);
 
   // ── Nearby feed logic ──────────────────────────────────────
+  // Reach: the Nearby feed only shows posts within your tier's radius, so
+  // a free-tier user far away never sees a post made here.
+  const inReach=p=>t.r===Infinity||(p.dist||0)<=t.r;
   const unlocked=posts.filter(p=>!p.minT||TI[p.minT]<=TI[tier]);
-  const locked=posts.filter(p=>p.minT&&TI[p.minT]>TI[tier]);
+  const locked=posts.filter(p=>p.minT&&TI[p.minT]>TI[tier]&&inReach(p));
   const nextLocked=[...locked].sort((a,b)=>a.dist-b.dist)[0];
   const isExp=p=>p.expiresAt&&fmtExpiry(p.expiresAt)?.expired===true;
   const live=unlocked.filter(p=>!isExp(p));
   const expiredPosts=unlocked.filter(isExp);
+
+  // Automatic moderation: only approved posts are shown, plus your own
+  // posts that are still under review (labelled in the card).
+  const visible=live.filter(p=>inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
 
   // Per-user feed cap — no single user dominates
   const applyUserCap = (arr) => {
@@ -699,7 +720,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   };
 
   const nearbyFiltered = applyUserCap(
-    live.filter(p=>{
+    visible.filter(p=>{
       if(cat!=="all"&&p.cat!==cat) return false;
       if(search&&!p.content.toLowerCase().includes(search.toLowerCase())&&
          !p.user.toLowerCase().includes(search.toLowerCase())) return false;
@@ -779,7 +800,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
                 <button onClick={()=>setFeedTab("world")} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:11,padding:"10px 22px",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Explore World Feed →</button>
               </div>
             )}
-            {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile}/>)}
+            {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare}/>)}
             {/* Next locked teaser */}
             {nextLocked&&cat==="all"&&!search&&<>
               <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0"}}><div style={{flex:1,height:1,background:C.border}}/><span style={{color:C.muted,fontSize:10,whiteSpace:"nowrap"}}>beyond your {t.scope}</span><div style={{flex:1,height:1,background:C.border}}/></div>
@@ -805,7 +826,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {worldFiltered.map(p=>(
-              <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike}/>
+              <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare}/>
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
             {/* Refresh nudge at bottom */}
@@ -819,7 +840,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
 // ─── WORLD POST CARD ──────────────────────────────────────────
 // Like PostCard but shows country flag instead of distance
-function WorldPostCard({post,onOpen,onLike}) {
+function WorldPostCard({post,onOpen,onLike,onShare}) {
   const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike&&onLike(post.id,!liked);};
   const cat=gC(post.cat);
@@ -844,6 +865,7 @@ function WorldPostCard({post,onOpen,onLike}) {
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} {post.likes}</button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views?.toLocaleString()}</span>
+        <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
           if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px"}}>♾️</span>;
@@ -1084,6 +1106,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation}) {
     // Post markers
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
     posts.forEach(post=>{
+      if(t.r!==Infinity&&(post.dist||0)>t.r) return; // outside your tier's reach
       const isLocked=post.minT&&TI[post.minT]>TI[tier];
       // Pin sits where the post was made (plus the small privacy offset),
       // so it stays put when the viewer moves. Posts made before locations
@@ -1236,10 +1259,11 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMa
 }
 
 // ─── UPGRADE SCREEN ───────────────────────────────────────────
-function UpgradeScreen({tier,user,onRefreshTier}) {
+function UpgradeScreen({tier,user,onRefreshTier,launchUntil,isLaunchOffer}) {
   const [sel,setSel]=useState(null);
   const [pendingTier,setPendingTier]=useState(null);
   const ci=TI[tier]||0;
+  const launchDate=isLaunchOffer?fmtLaunchDate(launchUntil):"";
   const rings=[{label:"1km",r:14,tid:"free"},{label:"5km",r:24,tid:"local"},{label:"50km",r:35,tid:"city"},{label:"500km",r:46,tid:"country"},{label:"5Kkm",r:57,tid:"continent"},{label:"🌍",r:68,tid:"world"}];
   return (
     <div style={{paddingBottom:100}}>
@@ -1255,13 +1279,15 @@ function UpgradeScreen({tier,user,onRefreshTier}) {
           {rings.map(r=>{const angle=-48+(TI[r.tid]*22);const rad=angle*(Math.PI/180);const x=75+r.r*Math.cos(rad);const y=75+r.r*Math.sin(rad);const t=gT(r.tid);const active=TI[r.tid]<=ci;return <div key={r.tid} style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",fontSize:7,color:active?t.color:C.muted,fontWeight:700,fontFamily:"Syne,sans-serif",whiteSpace:"nowrap",opacity:active?1:.4}}>{r.label}</div>;})}
         </div>
         <div style={{fontSize:11,color:C.muted}}>Current: <span style={{color:gT(tier).color,fontWeight:700}}>{gT(tier).name}</span> · {gT(tier).rl}</div>
+        {isLaunchOffer&&<div style={{margin:"12px auto 0",maxWidth:340,background:"rgba(61,220,132,.12)",border:"1px solid rgba(61,220,132,.35)",borderRadius:12,padding:"10px 13px",fontSize:12,color:C.green,lineHeight:1.5,textAlign:"left"}}>🎉 <b>Launch offer — Local free until {launchDate}.</b><br/>Plans are locked while the offer runs. You can upgrade or downgrade after {launchDate}, and Local ends then unless you subscribe.</div>}
       </div>
       <div style={{padding:"16px 14px",display:"flex",flexDirection:"column",gap:10}}>
         {TIERS.map((t,i)=>{
           const isCur=t.id===tier,isSel=sel===t.id,isPast=i<ci;
+          const locked=isLaunchOffer; // launch offer: no upgrade or downgrade while it runs
           return (
-            <div key={t.id} onClick={()=>!isCur&&!isPast&&setSel(isSel?null:t.id)}
-              style={{background:isCur||isSel?t.cs:C.card,border:`1px solid ${isCur||isSel?t.color:C.border}`,borderRadius:18,padding:18,cursor:isCur||isPast?"default":"pointer",position:"relative",overflow:"hidden",opacity:isPast?.4:1,boxShadow:isSel?`0 0 28px ${t.color}44`:isCur?`0 0 18px ${t.color}22`:""}}>
+            <div key={t.id} onClick={()=>!locked&&!isCur&&!isPast&&setSel(isSel?null:t.id)}
+              style={{background:isCur||isSel?t.cs:C.card,border:`1px solid ${isCur||isSel?t.color:C.border}`,borderRadius:18,padding:18,cursor:(locked||isCur||isPast)?"default":"pointer",position:"relative",overflow:"hidden",opacity:isPast?.4:1,boxShadow:isSel?`0 0 28px ${t.color}44`:isCur?`0 0 18px ${t.color}22`:""}}>
               {(isCur||isSel)&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,background:`linear-gradient(90deg,transparent,${t.color},transparent)`}}/>}
               {t.hot&&!isCur&&<div style={{position:"absolute",top:-1,right:13,background:t.color,color:"#08080e",borderRadius:"0 0 7px 7px",padding:"2px 10px",fontSize:9,fontWeight:700,fontFamily:"Syne,sans-serif"}}>POPULAR</div>}
               <div style={{display:"flex",alignItems:"flex-start",gap:12,marginBottom:(isSel||isCur)?12:0}}>
@@ -1284,9 +1310,10 @@ function UpgradeScreen({tier,user,onRefreshTier}) {
                 </div>
               </div>
               {(isSel||isCur)&&<div style={{display:"flex",flexDirection:"column",gap:5,marginBottom:12,borderTop:`1px solid ${t.color}22`,paddingTop:12}}>{t.features.map(f=><div key={f} style={{fontSize:12,color:C.muted,display:"flex",alignItems:"flex-start",gap:8}}><span style={{color:t.color,flexShrink:0,marginTop:1}}>✓</span>{f}</div>)}</div>}
-              {!isCur&&!isPast&&<button onClick={e=>{e.stopPropagation();const base=PAYMENT_LINKS[t.id];if(!base)return;const q=new URLSearchParams();if(user?.id)q.set("client_reference_id",user.id);if(user?.email)q.set("prefilled_email",user.email);window.open(base+"?"+q.toString(),"_blank","noopener");setPendingTier(t);}}
+              {locked&&!isCur&&<div style={{width:"100%",padding:"10px 0",borderRadius:10,background:C.surface,border:`1px solid ${C.border}`,color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,textAlign:"center"}}>🔒 Locked until {launchDate}</div>}
+              {!locked&&!isCur&&!isPast&&<button onClick={e=>{e.stopPropagation();const base=PAYMENT_LINKS[t.id];if(!base)return;const q=new URLSearchParams();if(user?.id)q.set("client_reference_id",user.id);if(user?.email)q.set("prefilled_email",user.email);window.open(base+"?"+q.toString(),"_blank","noopener");setPendingTier(t);}}
                 style={{width:"100%",padding:"10px 0",border:"none",borderRadius:10,cursor:"pointer",background:isSel?t.color:t.cs,color:isSel?"#08080e":t.color,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",boxShadow:isSel?`0 4px 16px ${t.color}55`:""}}>{isSel?"Confirm Upgrade →":`Upgrade to ${t.name}`}</button>}
-              {isCur&&<div style={{textAlign:"center",color:t.color,fontSize:12,fontWeight:600,fontFamily:"Syne,sans-serif",padding:"5px 0"}}>✓ Your current plan</div>}
+              {isCur&&<div style={{textAlign:"center",color:t.color,fontSize:12,fontWeight:600,fontFamily:"Syne,sans-serif",padding:"5px 0"}}>{locked?`✓ Your launch plan — free until ${launchDate}`:"✓ Your current plan"}</div>}
             </div>
           );
         })}
@@ -1318,17 +1345,17 @@ const LEGAL = {
     ["3. Your account","You are responsible for keeping your sign-in details safe and for everything done through your account. Tell us straight away if you believe your account has been used without your permission. We may suspend or close accounts that break these terms."],
     ["4. What you share","You are responsible for what you post. You must not share anything illegal, misleading, or harmful, including hate speech, harassment, threats, explicit sexual content involving anyone under 18, spam, scams, or content that infringes someone else's rights.\n\nYou keep ownership of what you post. By posting, you give ShareMe a licence to display it to other users as the app is designed to do, for as long as the post is live."],
     ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin on a tier that allows it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
-    ["6. Subscriptions and payments","Some features are paid. Payments are processed securely by Stripe: you pay on Stripe's own checkout page, never by typing card details into ShareMe, and you will see the price, billing period and renewal terms before you pay.\n\nPaid subscriptions renew automatically until you cancel. You can cancel at any time and keep access until the end of the period you have paid for. Refunds follow EU consumer law."],
-    ["7. Content moderation","We may remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
+    ["6. Subscriptions and payments","Some features are paid. Payments are processed securely by Stripe: you pay on Stripe's own checkout page, never by typing card details into ShareMe, and you will see the price, billing period and renewal terms before you pay.\n\nLaunch offer: new accounts get Local free for 3 months from sign-up. The expiry date is shown in the app, on your Profile and on the Upgrade screen. You cannot upgrade or downgrade while the offer runs. When it ends, your account returns to Free unless you subscribe to a paid plan.\n\nPaid subscriptions renew automatically until you cancel. You can cancel at any time and keep access until the end of the period you have paid for. Refunds follow EU consumer law."],
+    ["7. Content moderation","Before a post goes live it is automatically checked for explicit, violent or drug-related content. Posts the check cannot decide on are held for a human review. We may also remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
     ["8. Availability and liability","ShareMe is provided as it is. We work to keep it running, but we do not guarantee it will always be available or error free. Nothing in these terms limits rights you have under EU or Greek consumer law that cannot be limited."],
     ["9. Changes to these terms","We may update these terms when the app or the law changes. We will show the new version in the app and update the date above. Continuing to use ShareMe after a change means you accept the updated terms."],
     ["10. Governing law","These terms are governed by the laws of Greece and the European Union. If you are a consumer, you keep the protection of the mandatory laws of the country where you live."],
   ]},
   privacy: {title:"Privacy Policy", updated:"8 December 2026", sections:[
     ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
-    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. Only the location zone you select when posting is stored with a post.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
+    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. When you post, we also store the approximate location where the post was made, so its pin stays in the same place on the map; other users only ever see that pin slightly offset, never your exact position.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
     ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
-    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, and Stripe to process payments. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
+    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, Stripe to process payments, and Sightengine to automatically check post text and photos for explicit, violent or drug-related content before they go live; Sightengine only receives the post text and photo for that check. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time. You can download a copy of your data yourself from your Profile (Download my data).\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
@@ -1357,7 +1384,7 @@ function LegalScreen({doc,onBack}) {
   );
 }
 
-function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState}) {
+function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState,launchUntil,isLaunchOffer}) {
   // Real stats, computed from the user's own posts — matched by user id,
   // not by display name (names have spaces and capitals; ids do not lie).
   const myPosts = posts.filter(p=>p.uid===user?.id);
@@ -1427,6 +1454,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             </div>
             <div style={{color:C.muted,fontSize:12,marginTop:2,display:"flex",alignItems:"center",gap:5}}><span>{pi[user.provider]||"👤"}</span><span>via {pl[user.provider]||"Social"}</span></div>
             <div style={{marginTop:8}}><TBadge id={tier} lg/></div>
+            {isLaunchOffer&&<div style={{marginTop:8,fontSize:12,color:C.green,lineHeight:1.5}}>🎉 Local free until {fmtLaunchDate(launchUntil)} · Launch offer</div>}
           </div>
           <button onClick={()=>{editing?saveProfile():setEditing(true);}} disabled={savingProfile} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>{editing?(savingProfile?"Saving…":"Save"):"Edit"}</button>
         </div>
@@ -1545,18 +1573,40 @@ const timeAgo = ts => {
   return Math.floor(s / 86400) + "d ago";
 };
 
+// Share a post from anywhere (feed card, world card, detail): the system
+// share sheet when available, otherwise copy the text to the clipboard.
+// Returns "shared", "copied" or null (dismissed / unavailable).
+const doShare=async post=>{
+  const text=(post.content||"")+(post.link?" "+post.link:"")+" — via ShareMe";
+  try{
+    if(navigator.share){ await navigator.share({text}); return "shared"; }
+    if(navigator.clipboard){ await navigator.clipboard.writeText(text); return "copied"; }
+  }catch(e){ /* share sheet dismissed */ }
+  return null;
+};
+
 // ─── MODERATION SCREEN ────────────────────────────────────────
 // Admin-only: review reported posts, dismiss the report or remove the post.
 // Only the app owner has is_admin=true (set in the database), so ordinary
 // users never see this screen and cannot read other people's reports.
 function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
   const [reports,setReports]=useState([]);
+  const [held,setHeld]=useState([]); // posts waiting on the automatic check
   const [loading,setLoading]=useState(true);
-  const [filter,setFilter]=useState("open"); // open | resolved
+  const [filter,setFilter]=useState("open"); // open | resolved | held
   const [error,setError]=useState(null);
   const [confirmRemove,setConfirmRemove]=useState(null);
   const load=async()=>{
     setLoading(true); setError(null);
+    const {data:heldRows}=await supabase.from("posts").select("id,user_id,content,image_url,category,created_at,moderation_reason").eq("moderation_status","pending").order("created_at",{ascending:false}).limit(100);
+    const heldList=heldRows||[];
+    const heldAuthors=[...new Set(heldList.map(p=>p.user_id))];
+    let heldNames={};
+    if(heldAuthors.length){
+      const {data:profs}=await supabase.from("profiles").select("id,username,display_name").in("id",heldAuthors);
+      heldNames=Object.fromEntries((profs||[]).map(p=>[p.id,p.username||p.display_name||"Someone"]));
+    }
+    setHeld(heldList.map(p=>({...p,authorName:heldNames[p.user_id]||"Someone"})));
     const {data,error}=await supabase.from("reports").select("id,reporter_id,post_id,reason,status,created_at").order("created_at",{ascending:false}).limit(100);
     if(error){ console.error("load reports",error); setError("Could not load reports: "+(error.message||"please try again.")); setLoading(false); return; }
     const rows=data||[];
@@ -1594,6 +1644,12 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
     setConfirmRemove(null);
     load();
   };
+  const setModStatus=async(postId,status)=>{
+    const {error}=await supabase.from("posts").update({moderation_status:status}).eq("id",postId);
+    if(error){ setError("Could not update the post: "+(error.message||"please try again.")); return; }
+    if(status==="rejected"&&onPostRemoved) onPostRemoved(postId);
+    load();
+  };
   const shown=reports.filter(r=>filter==="open"?r.status==="open":r.status!=="open");
   const openCount=reports.filter(r=>r.status==="open").length;
   return(
@@ -1602,16 +1658,39 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
         <button onClick={onBack} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,width:32,height:32,cursor:"pointer",color:C.text,fontSize:15}}>←</button>
         <div style={{flex:1}}>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:20}}>Moderation</div>
-          <div style={{color:C.muted,fontSize:12}}>Reported posts · {openCount} open</div>
+          <div style={{color:C.muted,fontSize:12}}>Reported posts · {openCount} open · {held.length} held</div>
         </div>
       </div>
       <div style={{display:"flex",background:C.surface,borderRadius:11,padding:3,border:`1px solid ${C.border}`,margin:"14px 0"}}>
-        {[["open",`Open (${openCount})`],["resolved","Resolved"]].map(([id,label])=>(
+        {[["open",`Open (${openCount})`],["resolved","Resolved"],["held",`Held (${held.length})`]].map(([id,label])=>(
           <button key={id} onClick={()=>setFilter(id)} style={{flex:1,padding:"9px 0",border:"none",cursor:"pointer",borderRadius:9,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,background:filter===id?C.accent:"transparent",color:filter===id?"white":C.muted}}>{label}</button>
         ))}
       </div>
       {error&&<div onClick={()=>setError(null)} style={{background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5,marginBottom:12}}>⚠️ {error} Tap to dismiss.</div>}
-      {loading?<div style={{textAlign:"center",color:C.muted,padding:"30px 0",fontSize:13}}>Loading reports…</div>
+      {filter==="held"&&(loading?<div style={{textAlign:"center",color:C.muted,padding:"30px 0",fontSize:13}}>Loading held posts…</div>
+      :held.length===0?<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"20px 15px",textAlign:"center"}}>
+        <div style={{fontSize:24,marginBottom:8}}>⏳</div>
+        <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>Nothing held</div>
+        <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Posts the automatic check could not decide on will wait here for your call.</div>
+      </div>
+      :<div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {held.map(p=>(
+          <div key={p.id} style={{background:C.card,border:`1px solid ${C.gold}`,borderRadius:13,padding:"13px 14px"}}>
+            <div style={{fontSize:13,lineHeight:1.55,marginBottom:8}}>{p.content}</div>
+            {p.image_url&&<img src={p.image_url} alt="" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
+            <div style={{fontSize:11,color:C.muted,lineHeight:1.7,marginBottom:10}}>
+              By @{p.authorName} · {p.category||""} · {timeAgo(p.created_at)}<br/>
+              {p.moderation_reason?<>Held because: <span style={{color:C.text}}>{p.moderation_reason}</span><br/></>:null}
+              Status: <span style={{color:C.gold}}>held for review</span>
+            </div>
+            <div style={{display:"flex",gap:9}}>
+              <button onClick={()=>setModStatus(p.id,"approved")} style={{flex:1,background:"rgba(61,220,132,.12)",border:"1px solid rgba(61,220,132,.4)",borderRadius:9,padding:"9px 0",cursor:"pointer",color:C.green,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Approve — publish it</button>
+              <button onClick={()=>setModStatus(p.id,"rejected")} style={{flex:1,background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:9,padding:"9px 0",cursor:"pointer",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Reject — remove it</button>
+            </div>
+          </div>
+        ))}
+      </div>)}
+      {filter!=="held"&&(loading?<div style={{textAlign:"center",color:C.muted,padding:"30px 0",fontSize:13}}>Loading reports…</div>
       :shown.length===0?<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"20px 15px",textAlign:"center"}}>
         <div style={{fontSize:24,marginBottom:8}}>🛡</div>
         <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>{filter==="open"?"No open reports":"Nothing resolved yet"}</div>
@@ -1635,7 +1714,7 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
             </div>}
           </div>
         ))}
-      </div>}
+      </div>)}
     </div>
   );
 }
@@ -2642,6 +2721,10 @@ export default function App() {
   const [user,setUser]=useState(null);
   const [tab,setTab]=useState("feed");
   const [tier,setTier]=useState("free");
+  // Launch offer expiry for this account (profiles.launch_until), or null.
+  const [launchUntil,setLaunchUntil]=useState(null);
+  // The offer only applies while it is running and no paid tier is held.
+  const isLaunchOffer=launchIsActive(launchUntil)&&tier===LAUNCH_TIER;
   const [posts,setPosts]=useState(INIT_POSTS);
   const [postsLoading,setPostsLoading]=useState(true);
   const [showCreate,setSC]=useState(false);
@@ -2650,6 +2733,8 @@ export default function App() {
   const [locationError,setLocationError]=useState(false);
   const [locationAttempt,setLocationAttempt]=useState(0);
   const [upConf,setUpConf]=useState(null);
+  const [toast,setToast]=useState(null); // short info toast (post published / under review)
+  const showToast=msg=>{ setToast(msg); setTimeout(()=>setToast(null),4500); };
   const [postError,setPostError]=useState(null); // shown when saving a post fails — never pretend it saved
   // Daily shares are derived from the user's own posts, so they survive
   // a refresh instead of resetting to zero.
@@ -2719,6 +2804,8 @@ export default function App() {
       }else{
         setUser(null);
         setAuthed(false);
+        setTier("free");
+        setLaunchUntil(null);
       }
     });
     return()=>subscription.unsubscribe();
@@ -2743,6 +2830,7 @@ export default function App() {
       likes: (likesByPost[row.id] || []).length,
       likedByMe: (likesByPost[row.id] || []).some(l => l.user_id === user?.id),
       reach: 0, views: row.views || 0, isDemo: false,
+      mod: row.moderation_status || "approved", // approved | pending | rejected
       comments: (commentsByPost[row.id] || []).map(c => {
         const cp = profilesById[c.user_id];
         const cn = cp?.username || cp?.display_name || "user";
@@ -2840,6 +2928,11 @@ export default function App() {
     const uname = user.name.toLowerCase().replace(/ /g,"_");
     let cid = Date.now();
     if(supabase && user?.id){
+      // Automatic text check: block clearly harmful comments before saving.
+      try{
+        const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{text:txt}});
+        if(mod?.decision==="rejected"){ showToast("This comment couldn't be posted — it goes against the community rules."); return; }
+      }catch(e){ console.error("moderate comment",e); }
       const {data, error} = await supabase.from("comments").insert({post_id:pid, user_id:user.id, content:txt}).select("id").single();
       if(error) console.error("comment", error); else if(data?.id) { cid = data.id;
         const post=posts.find(p=>p.id===pid); if(post?.uid) notifyUser(post.uid,"comment",pid,`${user.name} commented on your post: ${txt.slice(0,80)}`); }
@@ -2878,7 +2971,23 @@ export default function App() {
       if(error){ console.error("create post", error); setPostError("Could not save your post: "+(error.message||"please try again.")); return; }
       if(data?.id) dbId = data.id;
     }
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
+    const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    // Automatic content check (server-side, Sightengine): the post starts
+    // hidden (pending) and only goes live when the check clears it.
+    if(savedInDb){
+      try{
+        const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{post_id:dbId}});
+        const decision=mod?.decision;
+        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); }
+        else if(decision==="rejected"){
+          setPosts(ps=>ps.filter(x=>x.id!==dbId));
+          await supabase.from("posts").delete().eq("id",dbId);
+          if(imageUrl&&imageUrl.includes("/post-images/")){ const path=imageUrl.split("/post-images/")[1]; if(path) await supabase.storage.from("post-images").remove([decodeURIComponent(path)]); }
+          showToast("This post couldn't be published — it goes against the community rules.");
+        } else { showToast("Your post is under review — we'll check it shortly."); }
+      }catch(e){ console.error("moderate post",e); showToast("Your post is under review — we'll check it shortly."); }
+    }
   };
   // ── Step 4: the paid tier comes from profiles.tier, which only the
   // Stripe webhook changes after a confirmed payment. The app never
@@ -2920,10 +3029,18 @@ export default function App() {
   const refreshTier=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("tier").eq("id",id).maybeSingle();
-    if(data?.tier&&TI[data.tier]!==undefined&&data.tier!==tier){
-      setTier(data.tier);
-      if(data.tier!=="free"&&returnedFromCheckout){setUpConf(data.tier);setTimeout(()=>setUpConf(null),4000);}
+    const {data}=await supabase.from("profiles").select("tier,launch_until").eq("id",id).maybeSingle();
+    if(!data)return;
+    // Launch offer: a running offer lifts a Free account to Local. A paid
+    // tier always wins over the offer, and once the offer ends the account
+    // falls back to its paid tier (Free if none) — no write is needed.
+    const offerActive=launchIsActive(data.launch_until);
+    setLaunchUntil(offerActive?data.launch_until:null);
+    const paidTier=(data.tier&&TI[data.tier]!==undefined)?data.tier:"free";
+    const effective=(offerActive&&paidTier==="free")?LAUNCH_TIER:paidTier;
+    if(effective!==tier){
+      setTier(effective);
+      if(effective!=="free"&&returnedFromCheckout){setUpConf(effective);setTimeout(()=>setUpConf(null),4000);}
     }
   };
 
@@ -2942,12 +3059,19 @@ export default function App() {
     setDetail(null);
   };
 
+  // Share from a feed card: same share sheet / clipboard as the detail view.
+  const sharePost=async post=>{
+    const r=await doShare(post);
+    if(r==="copied") showToast("Link copied ✓");
+  };
+
   // Opening a post counts as a view (server-side increment, one per open).
   const openDetail=async(post)=>{
     setDetail(post);
     if(!supabase||!post?.id) return;
-    const {error}=await supabase.rpc("bump_post_views",{p_post_id:post.id});
+    const {data:counted,error}=await supabase.rpc("bump_post_views",{p_post_id:post.id});
     if(error){ console.error("bump views",error); return; }
+    if(!counted) return; // already counted this person once — opening it again is not a new view
     setPosts(ps=>ps.map(p=>p.id===post.id?{...p,views:(p.views||0)+1}:p));
     setDetail(d=>d&&d.id===post.id?{...d,views:(d.views||0)+1}:d);
   };
@@ -3159,6 +3283,7 @@ export default function App() {
           <span style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,color:gT(upConf).color}}>Upgraded to {gT(upConf).name}!</span>
           <span style={{color:C.muted,fontSize:10}}>{gT(upConf).icon} {gT(upConf).scope}</span>
         </div>}
+        {toast&&<div style={{position:"fixed",top:14,left:"50%",transform:"translateX(-50%)",zIndex:300,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"9px 14px",boxShadow:"0 8px 22px rgba(0,0,0,.4)",animation:"fU .4s ease both",whiteSpace:"nowrap",maxWidth:"92vw",overflow:"hidden",textOverflow:"ellipsis",fontSize:12,color:C.text}}>{toast}</div>}
 
         {/* Header — hidden when thread is open */}
         {!showThread&&<div style={{padding:"10px 13px 8px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"space-between",background:C.bg,position:"sticky",top:0,zIndex:50}}>
@@ -3189,7 +3314,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading} userId={user?.id} onShare={sharePost}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation}/>}
             {tab==="chat"    &&<ChatTab
@@ -3202,11 +3327,11 @@ export default function App() {
             />}
             {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead}/>}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
-            {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()}/>}
+            {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
               onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>setProfile(pr=>({...pr,...p}))}
-              isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState}/>} 
+              isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>} 
           </>}
         </div>
 
