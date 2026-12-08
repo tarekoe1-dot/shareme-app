@@ -1837,7 +1837,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
 }
 
 // ─── UNIFIED CHAT TAB ─────────────────────────────────────────
-function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onViewProfile,nearby=[]}) {
+function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onViewProfile,nearby=[],loc,locationError,onRetryLocation}) {
   const [section,setSection]=useState("people"); // people | groups | channels | dms
   const t=gT(tier);
   const myGroup=groups.find(g=>g.owner===user?.name?.toLowerCase().replace(/ /g,"_"));
@@ -1890,6 +1890,20 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
               <div style={{fontSize:24,marginBottom:8}}>👻</div>
               <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>You're in ghost mode</div>
               <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Turn on Free to Chat above to see and be seen by people nearby.</div>
+            </div>}
+            {/* Location is the one thing nearby matching needs. Say so plainly
+                instead of pretending nobody is around when we simply have no
+                position to match against. */}
+            {myStatus&&!loc&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
+              <div style={{fontSize:24,marginBottom:8}}>📍</div>
+              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>Location is off</div>
+              <div style={{color:C.muted,fontSize:12,lineHeight:1.6,marginBottom:10}}>ShareMe can't see where you are, so nobody nearby can appear — even with Free to Chat on. Allow location for this site in your browser settings, then retry.</div>
+              <button onClick={onRetryLocation} style={{background:C.accent,border:"none",borderRadius:8,padding:"8px 16px",color:"white",fontSize:12,fontWeight:700,cursor:"pointer"}}>Retry location</button>
+            </div>}
+            {myStatus&&loc&&nearby.length===0&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
+              <div style={{fontSize:24,marginBottom:8}}>👥</div>
+              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>No one is free to chat nearby — yet</div>
+              <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Your location is on. When someone nearby turns Free to Chat on, they'll appear here.</div>
             </div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <span style={{fontSize:11,color:C.muted,fontWeight:600}}>NEARBY · {t.scope}</span>
@@ -2667,25 +2681,23 @@ export default function App() {
   },[authed]);
 
 
+  // Ask for the device location on sign-in, and re-ask every 5 minutes
+  // while signed in, so last_seen stays fresh and a permission granted
+  // later is picked up. Without a location, nearby people can never match.
   useEffect(()=>{
-    if(!authed)return;
+    if(!authed) return;
+    const ask=()=>{
+      if(!navigator.geolocation){ setLoc(null); setLocationError(true); return; }
+      navigator.geolocation.getCurrentPosition(
+        p=>{ setLoc({lat:p.coords.latitude,lng:p.coords.longitude}); setLocationError(false); },
+        ()=>{ setLoc(null); setLocationError(true); },
+        {enableHighAccuracy:true,timeout:8000}
+      );
+    };
     setLocationError(false);
-    if(!navigator.geolocation){
-      setLoc(null);
-      setLocationError(true);
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      p=>{
-        setLoc({lat:p.coords.latitude,lng:p.coords.longitude});
-        setLocationError(false);
-      },
-      ()=>{
-        setLoc(null);
-        setLocationError(true);
-      },
-      {enableHighAccuracy:true,timeout:8000}
-    );
+    ask();
+    const iv=setInterval(ask, 5*60*1000);
+    return ()=>clearInterval(iv);
   },[authed,locationAttempt]);
 
   const retryLocation=()=>{
@@ -2699,7 +2711,8 @@ export default function App() {
   const [nearby,setNearby]=useState([]);
   useEffect(()=>{
     if(!supabase||!user?.id||!loc) return;
-    supabase.from("profiles").update({last_lat:loc.lat,last_lng:loc.lng,last_seen:new Date().toISOString()}).eq("id",user.id);
+    supabase.from("profiles").update({last_lat:loc.lat,last_lng:loc.lng,last_seen:new Date().toISOString()}).eq("id",user.id)
+      .then(({error})=>{ if(error) console.error("publish location",error); });
   },[loc,user?.id]);
   useEffect(()=>{
     if(!authed||!supabase||!user?.id||!loc||!myStatus){ setNearby([]); return; }
@@ -2982,7 +2995,7 @@ export default function App() {
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation}/>}
             {tab==="chat"    &&<ChatTab
-              nearby={nearby}
+              nearby={nearby} loc={loc} locationError={locationError} onRetryLocation={retryLocation}
               myStatus={myStatus} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               convos={convos} onOpenDM={openDM}
               groups={groups} onOpenGroup={openGroup} onCreateGroup={()=>setShowCreateGroup(true)} onDeleteGroup={deleteGroup}
