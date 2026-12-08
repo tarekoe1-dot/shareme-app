@@ -1337,6 +1337,8 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const docRef=useRef(null);
   const pi={google:"🔵",apple:"⚫",facebook:"🔷",twitter:"✖",email:"✉️",phone:"📱"};
   const pl={google:"Google",apple:"Apple ID",facebook:"Facebook",twitter:"X",email:"Email",phone:"Phone"};
+  // The privacy screen was never rendered — the button set showPrivacy but nothing opened.
+  if(showPrivacy) return <PrivacySettingsScreen tier={tier} privacySettings={privacySettings} onUpdate={onPrivacyUpdate} onBack={()=>setShowPrivacy(false)}/>;
   return (
     <div style={{padding:"18px 14px 100px"}}>
       {/* Card */}
