@@ -2139,7 +2139,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
   // Land on DMs when there are unread messages, so the sender is visible at once.
   useEffect(()=>{ if((convos||[]).some(c=>c.unread>0)) setSection("dms"); },[]);
   const t=gT(tier);
-  const myGroup=groups.find(g=>g.owner===user?.name?.toLowerCase().replace(/ /g,"_"));
+  const myGroup=groups.find(g=>g.ownerId?g.ownerId===user?.id:g.owner===user?.name?.toLowerCase().replace(/ /g,"_"));
   const totalUnread=convos.reduce((a,c)=>a+(c.unread||0),0);
   const unreadGroups=groups.reduce((a,g)=>a+(g.unread||0),0);
 
@@ -2361,15 +2361,15 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
 }
 
 // ─── GROUP CHAT SCREEN ────────────────────────────────────────
-function GroupChatScreen({group,onBack,user,onLeave}) {
-  const [msgs,setMsgs]=useState(group.msgs||[]);
+function GroupChatScreen({group,onBack,user,onLeave,onSend}) {
+  const msgs=group.msgs||[];
   const [txt,setTxt]=useState("");
   const bottomRef=useRef(null);
   useEffect(()=>{bottomRef.current?.scrollIntoView({behavior:"smooth"});},[msgs]);
   const send=()=>{
     if(!txt.trim())return;
     const m={id:Date.now(),user:user.name.toLowerCase().replace(/ /g,"_"),av:user.name.slice(0,2).toUpperCase(),text:txt.trim(),time:"just now",mine:true};
-    setMsgs(p=>[...p,m]);setTxt("");
+    onSend(group.id,m);setTxt("");
   };
   return(
     <div style={{display:"flex",flexDirection:"column",height:"calc(100dvh - 125px)"}}>
@@ -3045,12 +3045,18 @@ export default function App() {
   // the GPS fix arrives, so every dist is null ("Unknown") and never
   // updates — even after the location comes in. Recompute them from the
   // stored coordinates whenever the viewer's location arrives or changes.
+  // Groups carry their own coordinates too, so recompute theirs as well.
   useEffect(()=>{
     if(!loc) return;
     setPosts(ps=>ps.map(p=>{
       if(p.lat==null||p.lng==null) return p;
       const d=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,p.lat,p.lng)*10)/10);
       return d===p.dist ? p : {...p,dist:d};
+    }));
+    setGroups(gs=>gs.map(g=>{
+      if(g.lat==null||g.lng==null) return g;
+      const d=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,g.lat,g.lng)*10)/10);
+      return d===g.dist ? g : {...g,dist:d};
     }));
   },[loc]);
 
@@ -3400,7 +3406,7 @@ export default function App() {
   // Poll for new messages and alerts so they appear without a refresh.
   useEffect(()=>{
     if(!authed) return;
-    const iv=setInterval(()=>{ loadConvos(); loadNotifs(); },15000);
+    const iv=setInterval(()=>{ loadConvos(); loadNotifs(); loadGroups(); },15000);
     return ()=>clearInterval(iv);
   },[authed]);
   // Poll the open DM thread so incoming messages appear without refresh.
@@ -3453,15 +3459,111 @@ export default function App() {
     else notifyUser(otherId,"message",null,`${user.name} sent you a message`);
   };
 
-  // Group handlers
-  const openGroup=g=>{setActiveChat({type:"group",data:g});setTab("chat");};
-  const createGroup=({name,emoji,desc})=>{
-    const myName=user.name.toLowerCase().replace(/ /g,"_");
-    const g={id:"g"+Date.now(),name,emoji,desc,owner:myName,ownerAv:user.name.slice(0,2).toUpperCase(),
-      dist:0,members:1,maxMembers:TIER_GROUP_MAX[tier]||10,msgs:[],active:true,createdAt:Date.now(),graceUntil:null};
-    setGroups(gs=>[g,...gs]);
+  // Group handlers — groups are real Supabase rows (groups, group_members,
+  // group_messages), so a group survives a reload and other people can see
+  // it. Creating one only touched local state before, which is why a
+  // created group was never visible to anyone else.
+  const loadGroupMessagesFor=async gid=>{
+    if(!supabase) return [];
+    const {data,error}=await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").eq("group_id",gid).order("created_at",{ascending:true});
+    if(error||!data) { if(error) console.error("load group messages",error); return []; }
+    const uids=[...new Set(data.map(m=>m.user_id))];
+    const {data:profs}=uids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",uids):{data:[]};
+    const byId=Object.fromEntries((profs||[]).map(p=>[p.id,p]));
+    return data.map(m=>{
+      const u=byId[m.user_id];
+      const uname=u?.username||u?.display_name||"user";
+      return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
+    });
   };
-  const deleteGroup=id=>setGroups(gs=>gs.filter(g=>g.id!==id));
+  const loadGroups=async()=>{
+    if(!supabase) return;
+    const {data:rows,error}=await supabase.from("groups").select("*").order("created_at",{ascending:false});
+    if(error){ console.error("load groups",error); return; }
+    const ids=(rows||[]).map(r=>r.id);
+    const {data:members}=ids.length?await supabase.from("group_members").select("group_id,user_id").in("group_id",ids):{data:[]};
+    const {data:msgs}=ids.length?await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").in("group_id",ids).order("created_at",{ascending:true}):{data:[]};
+    const ownerIds=[...new Set((rows||[]).map(r=>r.owner_id))];
+    const {data:owners}=ownerIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ownerIds):{data:[]};
+    const ownersById=Object.fromEntries((owners||[]).map(o=>[o.id,o]));
+    const msgUids=[...new Set((msgs||[]).map(m=>m.user_id))];
+    const {data:musers}=msgUids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",msgUids):{data:[]};
+    const musersById=Object.fromEntries((musers||[]).map(u=>[u.id,u]));
+    const list=(rows||[]).map(r=>{
+      const mems=(members||[]).filter(m=>m.group_id===r.id);
+      const gmsgs=(msgs||[]).filter(m=>m.group_id===r.id).map(m=>{
+        const u=musersById[m.user_id];
+        const uname=u?.username||u?.display_name||"user";
+        return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
+      });
+      const o=ownersById[r.owner_id];
+      const oname=o?.username||o?.display_name||"user";
+      return {id:r.id,name:r.name,emoji:r.emoji||"💬",desc:r.description||"",owner:oname.toLowerCase().replace(/ /g,"_"),ownerAv:initials(oname),ownerId:r.owner_id,
+        lat:r.lat??null,lng:r.lng??null,
+        dist:(r.lat!=null&&r.lng!=null&&loc)?Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,r.lat,r.lng)*10)/10):null,
+        members:mems.length,maxMembers:r.max_members||10,msgs:gmsgs,active:true,createdAt:Date.parse(r.created_at),graceUntil:null,
+        isMember:mems.some(m=>m.user_id===user?.id)};
+    });
+    setGroups(list);
+  };
+  useEffect(()=>{ if(authed) loadGroups(); },[authed]);
+  // Poll the open group thread so incoming messages appear without refresh.
+  useEffect(()=>{
+    if(!activeChat||activeChat.type!=="group"||!authed) return;
+    const gid=activeChat.data.id;
+    const iv=setInterval(async()=>{
+      const msgs=await loadGroupMessagesFor(gid);
+      if(!msgs.length && !activeChat.data.msgs?.length) return;
+      setGroups(gs=>gs.map(g=>g.id===gid?{...g,msgs}:g));
+      setActiveChat(prev=>prev?.data?.id===gid?{...prev,data:{...prev.data,msgs}}:prev);
+    },5000);
+    return ()=>clearInterval(iv);
+  },[activeChat,authed]);
+  const openGroup=async g=>{
+    if(supabase&&user?.id&&!g.isMember){
+      const {error}=await supabase.from("group_members").insert({group_id:g.id,user_id:user.id});
+      if(error) console.error("join group",error);
+      else setGroups(gs=>gs.map(x=>x.id===g.id?{...x,members:x.members+1,isMember:true}:x));
+    }
+    setActiveChat({type:"group",data:{...g,isMember:true}});setTab("chat");
+  };
+  const createGroup=async({name,emoji,desc})=>{
+    const myName=user.name.toLowerCase().replace(/ /g,"_");
+    const maxM=TIER_GROUP_MAX[tier]||10;
+    // Optimistic: show it at once, then save it and swap in the real id.
+    const tmpId="g"+Date.now();
+    const g={id:tmpId,name,emoji,desc,owner:myName,ownerAv:user.name.slice(0,2).toUpperCase(),ownerId:user?.id,
+      lat:loc?.lat??null,lng:loc?.lng??null,dist:null,members:1,maxMembers:maxM,msgs:[],active:true,createdAt:Date.now(),graceUntil:null,isMember:true};
+    setGroups(gs=>[g,...gs]);
+    if(!supabase||!user?.id) return;
+    const {data,error}=await supabase.from("groups").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null,max_members:maxM}).select("id").single();
+    if(error||!data){ console.error("create group",error); setGroups(gs=>gs.filter(x=>x.id!==tmpId)); return; }
+    await supabase.from("group_members").insert({group_id:data.id,user_id:user.id});
+    setGroups(gs=>gs.map(x=>x.id===tmpId?{...x,id:data.id}:x));
+  };
+  const deleteGroup=async id=>{
+    if(supabase){ const {error}=await supabase.from("groups").delete().eq("id",id); if(error) console.error("delete group",error); }
+    setGroups(gs=>gs.filter(g=>g.id!==id));
+  };
+  const leaveGroup=async g=>{
+    if(supabase&&user?.id){
+      const {error}=await supabase.from("group_members").delete().eq("group_id",g.id).eq("user_id",user.id);
+      if(error) console.error("leave group",error);
+      else {
+        const {count}=await supabase.from("group_members").select("user_id",{count:"exact",head:true}).eq("group_id",g.id);
+        if(count===0) await supabase.from("groups").delete().eq("id",g.id);
+      }
+    }
+    setGroups(gs=>gs.map(x=>x.id===g.id?{...x,members:Math.max(0,x.members-1),isMember:false}:x).filter(x=>!(x.id===g.id&&x.members===0)));
+    setActiveChat(null);
+  };
+  const sendGroupMsg=async(gid,msg)=>{
+    setGroups(gs=>gs.map(g=>g.id===gid?{...g,msgs:[...g.msgs,msg]}:g));
+    setActiveChat(prev=>prev?.data?.id===gid?{...prev,data:{...prev.data,msgs:[...prev.data.msgs,msg]}}:prev);
+    if(!supabase||!user?.id) return;
+    const {error}=await supabase.from("group_messages").insert({group_id:gid,user_id:user.id,content:msg.text});
+    if(error) console.error("send group message",error);
+  };
 
   // Channel handlers
   const openChannel=ch=>{setActiveChat({type:"channel",data:ch});setTab("chat");};
@@ -3522,7 +3624,7 @@ export default function App() {
             <ChatScreen convo={activeChat.data} onBack={()=>setActiveChat(null)} onSend={sendMsg} myStatus={myStatus}/>
           )}
           {showThread&&activeChat.type==="group"&&(
-            <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>setActiveChat(null)}/>
+            <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>leaveGroup(activeChat.data)} onSend={sendGroupMsg}/>
           )}
           {showThread&&activeChat.type==="channel"&&(
             <ChannelScreen channel={activeChat.data} onBack={()=>setActiveChat(null)} onToggleFollow={toggleFollow}/>
