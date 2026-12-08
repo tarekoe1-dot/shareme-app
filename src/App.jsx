@@ -238,7 +238,7 @@ function GS() {
       @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500&display=swap');
       @import url('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
       * { box-sizing:border-box; margin:0; padding:0; }
-      body { background:${C.bg}; color:${C.text}; font-family:'DM Sans',sans-serif; overflow-x:hidden; }
+      body { background:${C.bg}; color:${C.text}; font-family:'DM Sans',sans-serif; overflow-x:hidden; touch-action:manipulation; }
       ::-webkit-scrollbar { width:3px; }
       ::-webkit-scrollbar-thumb { background:${C.border}; border-radius:2px; }
       @keyframes fU { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
@@ -1208,28 +1208,11 @@ function BoostScreen({posts,tier}) {
 
 // ─── NOTIFICATIONS SCREEN ────────────────────────────────────
 function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMarkAllRead}) {
-  const [activeTab,setActiveTab]=useState("activity"); // broadcasts hidden until they are real
   const unreadActivity=notifs.filter(n=>n.unread).length;
-  // Filter broadcasts to only enabled categories
-  const broadcasts=MOCK_BROADCASTS.filter(b=>!!bprefs.enabled[b.cat]);
-  const unreadBroadcasts=broadcasts.filter(b=>b.unread).length;
 
   return(
     <div style={{padding:"0 0 100px"}}>
-      {/* Tab switcher */}
       <div style={{padding:"14px 14px 0"}}>
-        <div style={{display:"flex",background:C.surface,borderRadius:11,padding:3,border:`1px solid ${C.border}`,marginBottom:16}}>
-          {[["activity","🔔 Activity",unreadActivity]].map(([id,label,badge])=>(
-            <button key={id} onClick={()=>setActiveTab(id)} style={{flex:1,padding:"9px 0",border:"none",cursor:"pointer",borderRadius:9,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,transition:"all .2s",background:activeTab===id?C.accent:"transparent",color:activeTab===id?"white":C.muted,boxShadow:activeTab===id?`0 2px 10px ${C.aG}`:"none",position:"relative"}}>
-              {label}
-              {badge>0&&activeTab!==id&&<span style={{marginLeft:5,background:"rgba(255,255,255,.25)",borderRadius:5,padding:"1px 5px",fontSize:10}}>{badge}</span>}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {activeTab==="activity"&&(
-        <div style={{padding:"0 14px"}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
             <span style={{color:C.muted,fontSize:12}}>{unreadActivity} unread</span>
             {unreadActivity>0&&<button onClick={onMarkAllRead} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 10px",color:C.muted,cursor:"pointer",fontSize:11}}>Mark all read</button>}
@@ -1252,8 +1235,7 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMa
               </div>
             ))}
           </div>
-        </div>
-      )}
+      </div>
 
     </div>
   );
