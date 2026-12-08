@@ -719,7 +719,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
         {post.link&&<div style={{marginTop:7,padding:"6px 10px",background:C.surface,borderRadius:7,border:`1px solid ${C.border}`,color:C.accent,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {post.link}</div>}
       </div>
-      <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center"}}>
+      <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>
@@ -727,9 +727,9 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         {post.mod==="pending"&&<span style={{fontSize:10,color:C.gold,background:"rgba(245,200,66,.1)",border:"1px solid rgba(245,200,66,.3)",borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>⏳ Under review</span>}
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
-          if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px",fontWeight:600}}>♾️ Permanent</span>;
-          if(exp.expired) return <span style={{marginLeft:"auto",fontSize:10,color:C.muted,background:`${C.border}`,border:`1px solid ${C.border}`,borderRadius:5,padding:"2px 6px"}}>⏹ Expired</span>;
-          return <span style={{marginLeft:"auto",fontSize:10,color:exp.color,background:`${exp.color}12`,border:`1px solid ${exp.color}33`,borderRadius:5,padding:"2px 6px",fontWeight:600}}>⏱ {exp.label}</span>;
+          if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>♾️ Permanent</span>;
+          if(exp.expired) return <span style={{marginLeft:"auto",fontSize:10,color:C.muted,background:`${C.border}`,border:`1px solid ${C.border}`,borderRadius:5,padding:"2px 6px",whiteSpace:"nowrap"}}>⏹ Expired</span>;
+          return <span style={{marginLeft:"auto",fontSize:10,color:exp.color,background:`${exp.color}12`,border:`1px solid ${exp.color}33`,borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>⏱ {exp.label}</span>;
         })()}
       </div>
     </div>
@@ -910,16 +910,16 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
         {post.link&&<div style={{marginTop:7,padding:"6px 10px",background:C.surface,borderRadius:7,border:`1px solid ${C.border}`,color:C.accent,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {post.link}</div>}
       </div>
-      <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center"}}>
+      <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views?.toLocaleString()}</span>
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
-          if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px"}}>♾️</span>;
+          if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px",whiteSpace:"nowrap"}}>♾️</span>;
           if(exp.expired) return null;
-          return <span style={{marginLeft:"auto",fontSize:10,color:exp.color,background:`${exp.color}12`,border:`1px solid ${exp.color}33`,borderRadius:5,padding:"2px 6px",fontWeight:600}}>⏱ {exp.label}</span>;
+          return <span style={{marginLeft:"auto",fontSize:10,color:exp.color,background:`${exp.color}12`,border:`1px solid ${exp.color}33`,borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>⏱ {exp.label}</span>;
         })()}
       </div>
     </div>
