@@ -462,12 +462,12 @@ function LikersModal({post,onClose,userId}) {
       if(error||cancelled){ if(error) console.error("likers",error); if(!cancelled) setLikers([]); return; }
       const ids=[...new Set((rows||[]).map(r=>r.user_id))];
       if(ids.length===0){ if(!cancelled) setLikers([]); return; }
-      const {data:profs}=await supabase.from("profiles").select("id,username,display_name").in("id",ids);
+      const {data:profs}=await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ids);
       const byId={}; (profs||[]).forEach(pr=>byId[pr.id]=pr);
       if(!cancelled) setLikers(ids.map(id=>{
         const pr=byId[id]||{};
         const name=pr.display_name||pr.username||"user";
-        return {id,name,uname:pr.username||name};
+        return {id,name,uname:pr.username||name,avatar:pr.avatar_url||null};
       }));
     })();
     return ()=>{cancelled=true;};
@@ -486,7 +486,7 @@ function LikersModal({post,onClose,userId}) {
             ?<div style={{color:C.muted,fontSize:13,padding:"12px 0"}}>No likes yet.</div>
             :likers.map(l=>(
               <div key={l.id} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderTop:`1px solid ${C.border}`}}>
-                <div style={{width:34,height:34,borderRadius:10,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700}}>{(l.name||"U").slice(0,2).toUpperCase()}</div>
+                <Av av={(l.name||"U").slice(0,2).toUpperCase()} avatar={l.avatar} style={{width:34,height:34,borderRadius:10,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700}}/>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:600}}>{l.name}{l.id===userId&&" (you)"}</div>
                   <div style={{fontSize:11,color:C.muted}}>@{l.uname}</div>
@@ -575,8 +575,8 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
 
         {/* Header */}
         <div style={{padding:"8px 18px 12px",display:"flex",alignItems:"center",gap:11}}>
-          <div onClick={()=>onViewProfile&&onViewProfile({user:p.user,av:p.av,tier:"free",dist:p.dist,status:false,bio:"",verified:false})}
-            style={{width:44,height:44,borderRadius:13,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:700,fontFamily:"Syne,sans-serif",cursor:"pointer"}}>{p.av}</div>
+          <Av av={p.av} avatar={p.avatar} onClick={()=>onViewProfile&&onViewProfile({user:p.user,av:p.av,avatar:p.avatar,tier:"free",dist:p.dist,status:false,bio:"",verified:false})}
+            style={{width:44,height:44,borderRadius:13,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,fontWeight:700,fontFamily:"Syne,sans-serif",cursor:"pointer"}}/>
           <div style={{flex:1}}>
             <div style={{display:"flex",alignItems:"center",gap:6}}>
               <span onClick={()=>onViewProfile&&onViewProfile({user:p.user,av:p.av,tier:"free",dist:p.dist,status:false,bio:"",verified:false})}
@@ -647,8 +647,8 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,margin:"12px 0 10px"}}>💬 {p.comments?.length||0} Comments</div>
           {p.comments?.map(c=>(
             <div key={c.id} style={{display:"flex",gap:9,marginBottom:12,padding:"8px 10px",background:"rgba(255,255,255,.02)",borderRadius:9}}>
-              <div onClick={()=>onViewProfile&&onViewProfile({user:c.user,av:c.av,tier:"free",dist:0,status:false,bio:"",verified:false})}
-                style={{width:30,height:30,borderRadius:9,flexShrink:0,background:`linear-gradient(135deg,${C.purple},${C.blue})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,cursor:"pointer"}}>{c.av}</div>
+              <Av av={c.av} avatar={c.avatar} onClick={()=>onViewProfile&&onViewProfile({user:c.user,av:c.av,avatar:c.avatar,tier:"free",dist:0,status:false,bio:"",verified:false})}
+                style={{width:30,height:30,borderRadius:9,flexShrink:0,background:`linear-gradient(135deg,${C.purple},${C.blue})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,cursor:"pointer"}}/>
               <div style={{flex:1}}>
                 <div style={{fontSize:12,fontWeight:600,marginBottom:2}}>
                   <span onClick={()=>onViewProfile&&onViewProfile({user:c.user,av:c.av,tier:"free",dist:0,status:false,bio:"",verified:false})} style={{cursor:"pointer"}}>@{c.user}</span>
@@ -669,6 +669,15 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
   );
 }
 
+// ─── AVATAR ───────────────────────────────────────────────────
+// Shows the user's profile photo when they have one, otherwise their
+// initials on the gradient. `style` carries the size, radius and
+// gradient (the same box the initials div used); the photo fills it.
+function Av({av, avatar, style, onClick}) {
+  if (avatar) return <img src={avatar} alt="" onClick={onClick} style={{...style, objectFit:"cover", display:"block"}}/>;
+  return <div onClick={onClick} style={style}>{av}</div>;
+}
+
 // ─── POST CARD ────────────────────────────────────────────────
 function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,onShowLikers}) {
   const [liked,setLiked]=useState(post.likedByMe||false);
@@ -683,7 +692,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         {/* Blurred teaser */}
         <div style={{filter:"blur(6px)",pointerEvents:"none",opacity:.4,padding:"12px 14px"}}>
           <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:8}}>
-            <div style={{width:36,height:36,borderRadius:10,background:`linear-gradient(135deg,${lt.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}>{post.av}</div>
+            <Av av={post.av} avatar={post.avatar} style={{width:36,height:36,borderRadius:10,background:`linear-gradient(135deg,${lt.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}/>
             <div><div style={{fontSize:13,fontWeight:600}}>@{post.user}</div><div style={{fontSize:11,color:C.muted}}>{post.time}</div></div>
           </div>
           <p style={{fontSize:14,lineHeight:1.5}}>{post.content.slice(0,60)}…</p>
@@ -701,12 +710,12 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
   }
 
   return (
-    <div className="pc" onClick={()=>onOpen(post)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
+    <div className="pc" onClick={()=>onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
       {post.isAd&&<div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"3px 13px",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>✦ SPONSORED</span><CatBadge id={post.cat}/>{post.boosted&&<span style={{marginLeft:"auto",fontSize:9,color:C.orange,fontWeight:700}}>🚀 BOOSTED</span>}</div>}
       {/* Header */}
       <div style={{padding:"11px 13px 9px",display:"flex",alignItems:"center",gap:9}}>
-        <div onClick={e=>{e.stopPropagation();onViewProfile&&onViewProfile({user:post.user,av:post.av,tier:"free",dist:post.dist,status:false,bio:"",verified:false});}}
-          style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,cursor:"pointer"}}>{post.av}</div>
+        <Av av={post.av} avatar={post.avatar} onClick={e=>{e.stopPropagation();onViewProfile&&onViewProfile({user:post.user,av:post.av,avatar:post.avatar,tier:"free",dist:post.dist,status:false,bio:"",verified:false});}}
+          style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,cursor:"pointer"}}/>
         <div style={{flex:1,minWidth:0}}>
           <div onClick={e=>{e.stopPropagation();onViewProfile&&onViewProfile({user:post.user,av:post.av,tier:"free",dist:post.dist,status:false,bio:"",verified:false});}}
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
@@ -724,7 +733,6 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
-        {post.mod==="pending"&&<span style={{fontSize:10,color:C.gold,background:"rgba(245,200,66,.1)",border:"1px solid rgba(245,200,66,.3)",borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>⏳ Under review</span>}
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
           if(!exp) return <span style={{marginLeft:"auto",fontSize:10,color:C.teal,background:"rgba(45,212,191,.1)",border:"1px solid rgba(45,212,191,.2)",borderRadius:5,padding:"2px 6px",fontWeight:600,whiteSpace:"nowrap"}}>♾️ Permanent</span>;
@@ -756,7 +764,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const expiredPosts=unlocked.filter(isExp);
 
   // Automatic moderation: only approved posts are shown, plus your own
-  // posts that are still under review (labelled in the card).
+  // posts that are still under review (shown with a yellow card outline).
   const visible=live.filter(p=>inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
 
   // Per-user feed cap — no single user dominates
@@ -894,10 +902,10 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike&&onLike(post.id,!liked);};
   const cat=gC(post.cat);
   return(
-    <div className="pc" onClick={()=>onOpen&&onOpen(post)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
+    <div className="pc" onClick={()=>onOpen&&onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
       {post.isAd&&<div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"3px 13px",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>✦ SPONSORED</span><CatBadge id={post.cat}/></div>}
       <div style={{padding:"11px 13px 9px",display:"flex",alignItems:"center",gap:9}}>
-        <div style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}>{post.av}</div>
+        <Av av={post.av} avatar={post.avatar} style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}/>
         <div style={{flex:1,minWidth:0}}>
           <div style={{fontSize:13,fontWeight:600}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
@@ -1236,7 +1244,7 @@ function BoostScreen({posts,tier}) {
         <div style={{display:"flex",flexDirection:"column",gap:7}}>
           {unlocked.slice(0,4).map(p=>(
             <button key={p.id} onClick={()=>setSelectedPost(selectedPost===p.id?null:p.id)} style={{background:selectedPost===p.id?C.aS:C.surface,border:`1px solid ${selectedPost===p.id?C.accent:C.border}`,borderRadius:10,padding:"10px 13px",cursor:"pointer",textAlign:"left",transition:"all .2s",display:"flex",alignItems:"center",gap:10}}>
-              <div style={{width:32,height:32,borderRadius:9,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0}}>{p.av}</div>
+              <Av av={p.av} avatar={p.avatar} style={{width:32,height:32,borderRadius:9,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0}}/>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{fontSize:12,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.content.slice(0,50)}…</div>
                 <div style={{fontSize:10,color:C.muted,marginTop:2}}>👁 {p.views} · ❤️ {p.likes} {boosted[p.id]?<span style={{color:C.orange}}>🚀 Active boost</span>:""}</div>
@@ -1457,7 +1465,48 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const [confirmDeleteAccount,setConfirmDeleteAccount]=useState(false);
   const [deletingAccount,setDeletingAccount]=useState(false);
   const [deleteError,setDeleteError]=useState(null);
-  useEffect(()=>{ if(!profile) return; setBio(profile.bio||""); setWebsite(profile.website||""); setInstagram(profile.instagram||""); setTwitter(profile.twitter||""); setFacebook(profile.facebook||""); },[profile]);
+  const [avatarUrl,setAvatarUrl]=useState(null);
+  const [uploadingAvatar,setUploadingAvatar]=useState(false);
+  const [avatarError,setAvatarError]=useState(null);
+  const avatarInput=useRef(null);
+  useEffect(()=>{ if(!profile) return; setBio(profile.bio||""); setWebsite(profile.website||""); setInstagram(profile.instagram||""); setTwitter(profile.twitter||""); setFacebook(profile.facebook||""); setAvatarUrl(profile.avatar_url||null); },[profile]);
+  // Profile photo: upload to the avatars bucket, save the public URL on
+  // the profile, and remove the previous photo so old files do not pile up.
+  const changeAvatar=async(e)=>{
+    const file=e.target.files?.[0]; e.target.value="";
+    if(!file||!supabase||!user?.id) return;
+    setUploadingAvatar(true); setAvatarError(null);
+    try{
+      const path=user.id+"/"+Date.now()+".jpg";
+      const {error:upErr}=await supabase.storage.from("avatars").upload(path,file,{contentType:file.type||"image/jpeg"});
+      if(upErr) throw upErr;
+      const url=supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+      const {error:dbErr}=await supabase.from("profiles").update({avatar_url:url}).eq("id",user.id);
+      if(dbErr) throw dbErr;
+      if(avatarUrl&&avatarUrl.includes("/avatars/")){
+        const oldPath=avatarUrl.split("/avatars/")[1];
+        if(oldPath) await supabase.storage.from("avatars").remove([decodeURIComponent(oldPath)]);
+      }
+      setAvatarUrl(url);
+      if(onProfileSaved) onProfileSaved({avatar_url:url});
+    }catch(err){ console.error("avatar upload",err); setAvatarError("Could not upload your photo. Please try again."); }
+    setUploadingAvatar(false);
+  };
+  const removeAvatar=async()=>{
+    if(!supabase||!user?.id) return;
+    setUploadingAvatar(true); setAvatarError(null);
+    const oldUrl=avatarUrl;
+    const {error}=await supabase.from("profiles").update({avatar_url:null}).eq("id",user.id);
+    if(!error){
+      if(oldUrl&&oldUrl.includes("/avatars/")){
+        const oldPath=oldUrl.split("/avatars/")[1];
+        if(oldPath) await supabase.storage.from("avatars").remove([decodeURIComponent(oldPath)]);
+      }
+      setAvatarUrl(null);
+      if(onProfileSaved) onProfileSaved({avatar_url:null});
+    } else setAvatarError("Could not remove your photo. Please try again.");
+    setUploadingAvatar(false);
+  };
   const saveProfile=async()=>{
     if(!supabase||!user?.id) return;
     setSavingProfile(true); setProfileError(null);
@@ -1475,7 +1524,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       const res=await fetch("https://beviaptrjwywlhwkosyz.supabase.co/functions/v1/delete-account",{method:"POST",headers:{Authorization:"Bearer "+(session?.access_token||""),apikey:supabase.supabaseKey,"Content-Type":"application/json"}});
       if(!res.ok) throw new Error("delete failed");
       await supabase.auth.signOut();
-    }catch(e){ console.error("delete account",e); setDeleteError("Could not delete your account. Please email tarekhelayil@hotmail.com and we will delete it for you."); }
+    }catch(e){ console.error("delete account",e); setDeleteError("Could not delete your account. Please try again."); }
     setDeletingAccount(false);
   };
   // Verification is email-based only — ShareMe never asks for ID documents.
@@ -1495,7 +1544,19 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       {/* Card */}
       <div style={{background:C.card,border:`1px solid ${t.color}44`,borderRadius:18,padding:20,marginBottom:14,boxShadow:`0 0 28px ${t.color}22`}}>
         <div style={{display:"flex",alignItems:"flex-start",gap:14,marginBottom:14}}>
-          <div style={{width:66,height:66,borderRadius:18,flexShrink:0,background:`linear-gradient(135deg,${t.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:700,fontFamily:"Syne,sans-serif",boxShadow:`0 4px 18px ${t.color}55`}}>{user.name.slice(0,2).toUpperCase()}</div>
+          <div style={{flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",gap:5}}>
+            <div style={{position:"relative",width:66,height:66}}>
+              <Av av={user.name.slice(0,2).toUpperCase()} avatar={avatarUrl} style={{width:66,height:66,borderRadius:18,background:`linear-gradient(135deg,${t.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:700,fontFamily:"Syne,sans-serif",boxShadow:`0 4px 18px ${t.color}55`}}/>
+              <button onClick={()=>avatarInput.current?.click()} disabled={uploadingAvatar} title="Change photo" style={{position:"absolute",bottom:-4,right:-4,width:24,height:24,borderRadius:"50%",background:C.surface,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>📷</button>
+              <input ref={avatarInput} type="file" accept="image/*" onChange={changeAvatar} style={{display:"none"}}/>
+            </div>
+            {uploadingAvatar
+              ?<span style={{fontSize:10,color:C.muted}}>Uploading…</span>
+              :avatarUrl
+                ?<button onClick={removeAvatar} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Remove photo</button>
+                :<button onClick={()=>avatarInput.current?.click()} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Add photo</button>}
+            {avatarError&&<div style={{fontSize:10,color:"#ff8fa0",maxWidth:66,textAlign:"center"}}>{avatarError}</div>}
+          </div>
           <div style={{flex:1}}>
             <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
               <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18}}>{user.name}</span>
@@ -1941,8 +2002,8 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
         <div style={{background:C.card,border:`1px solid ${t.color}33`,borderRadius:18,padding:20,marginBottom:16,boxShadow:`0 0 24px ${t.color}11`}}>
           <div style={{display:"flex",alignItems:"flex-start",gap:14,marginBottom:14}}>
             {/* Avatar */}
-            <div style={{width:64,height:64,borderRadius:18,flexShrink:0,background:`linear-gradient(135deg,${t.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:700,fontFamily:"Syne,sans-serif",boxShadow:`0 4px 16px ${t.color}44`,position:"relative"}}>
-              {profileUser.av}
+            <div style={{width:64,height:64,borderRadius:18,flexShrink:0,background:`linear-gradient(135deg,${t.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:700,fontFamily:"Syne,sans-serif",boxShadow:`0 4px 16px ${t.color}44`,position:"relative",overflow:"hidden"}}>
+              <Av av={profileUser.av} avatar={profileUser.avatar} style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,fontWeight:700,fontFamily:"Syne,sans-serif"}}/>
               {/* Online dot */}
               {profileUser.status&&<div style={{position:"absolute",bottom:-2,right:-2,width:14,height:14,borderRadius:"50%",background:C.green,border:`2px solid ${C.bg}`,boxShadow:`0 0 6px ${C.green}`}}/>}
             </div>
@@ -2140,7 +2201,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                 <div key={person.id} onClick={()=>onViewProfile&&onViewProfile(person)}
                   style={{background:C.card,border:`1px solid ${canMsg?"rgba(61,220,132,.25)":C.border}`,borderRadius:13,padding:"12px 13px",display:"flex",alignItems:"center",gap:11,cursor:"pointer",transition:"all .2s",opacity:!myStatus&&!person.status?.5:1}}>
                   <div style={{position:"relative",flexShrink:0}}>
-                    <div style={{width:42,height:42,borderRadius:12,background:`linear-gradient(135deg,${person.status?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,opacity:person.status?1:.6}}>{person.av}</div>
+                    <Av av={person.av} avatar={person.avatar} style={{width:42,height:42,borderRadius:12,background:`linear-gradient(135deg,${person.status?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,opacity:person.status?1:.6}}/>
                     <div style={{position:"absolute",bottom:-2,right:-2,width:10,height:10,borderRadius:"50%",background:person.status?C.green:C.border,border:`2px solid ${C.bg}`,boxShadow:person.status?`0 0 5px ${C.green}`:""}}/> 
                   </div>
                   <div style={{flex:1,minWidth:0}}>
@@ -2259,7 +2320,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                 <div key={c.id} onClick={()=>onOpenDM(c.with,c)}
                   style={{background:c.unread>0?C.aS:C.card,border:`1px solid ${c.unread>0?C.aG:C.border}`,borderRadius:13,padding:"11px 13px",display:"flex",alignItems:"center",gap:11,cursor:"pointer",opacity:state==="history"?.6:1,transition:"all .2s"}}>
                   <div style={{position:"relative",flexShrink:0}}>
-                    <div style={{width:42,height:42,borderRadius:12,background:`linear-gradient(135deg,${state==="active"?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}>{c.with.av}</div>
+                    <Av av={c.with.av} avatar={c.with.avatar} style={{width:42,height:42,borderRadius:12,background:`linear-gradient(135deg,${state==="active"?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}/>
                     <div style={{position:"absolute",bottom:-2,right:-2,width:10,height:10,borderRadius:"50%",background:state==="active"?C.green:C.muted,border:`2px solid ${C.bg}`}}/>
                   </div>
                   <div style={{flex:1,minWidth:0}}>
@@ -2436,7 +2497,7 @@ function ChatScreen({convo,onBack,onSend,myStatus}) {
       <div style={{padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:11,background:C.bg,flexShrink:0}}>
         <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:20,padding:"0 4px"}}>←</button>
         <div style={{position:"relative",flexShrink:0}}>
-          <div style={{width:38,height:38,borderRadius:11,background:`linear-gradient(135deg,${isHistory?C.muted:person.status?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}>{person.av}</div>
+          <Av av={person.av} avatar={person.avatar} style={{width:38,height:38,borderRadius:11,background:`linear-gradient(135deg,${isHistory?C.muted:person.status?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}/>
           <div style={{position:"absolute",bottom:-2,right:-2,width:10,height:10,borderRadius:"50%",background:isHistory?C.muted:canSend?C.green:C.muted,border:`2px solid ${C.bg}`}}/>
         </div>
         <div style={{flex:1}}>
@@ -2867,7 +2928,7 @@ export default function App() {
     const prof = profilesById[row.user_id];
     const uname = prof?.username || prof?.display_name || "user";
     return {
-      id: row.id, uid: row.user_id, user: uname, av: initials(uname),
+      id: row.id, uid: row.user_id, user: uname, av: initials(uname), avatar: prof?.avatar_url || null,
       type: row.type || "text", cat: row.category || "community",
       content: row.content, link: row.link || undefined,
       img: row.image_url || undefined, tags: row.tags || [],
@@ -2884,7 +2945,7 @@ export default function App() {
       comments: (commentsByPost[row.id] || []).map(c => {
         const cp = profilesById[c.user_id];
         const cn = cp?.username || cp?.display_name || "user";
-        return {id: c.id, user: cn, av: initials(cn), text: c.content, time: timeAgo(c.created_at), likes: 0};
+        return {id: c.id, user: cn, av: initials(cn), avatar: cp?.avatar_url || null, text: c.content, time: timeAgo(c.created_at), likes: 0};
       }),
     };
   };
@@ -2896,7 +2957,7 @@ export default function App() {
         .select("*").order("created_at", {ascending:false}).limit(50);
       if(error || cancelled) { if(error) console.error("load posts", error); if(!cancelled) setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
-      const {data: profs} = await supabase.from("profiles").select("id,username,display_name").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
+      const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
       const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
       const postIds = (rows || []).map(r=>r.id);
       const {data: cmts} = postIds.length
@@ -2957,7 +3018,7 @@ export default function App() {
       if(error||cancelled){ if(error) console.error("load nearby",error); return; }
       const list=(data||[]).map(r=>{
         const name=r.username||r.display_name||"user";
-        return {id:r.id,user:name,av:initials(name),bio:r.bio||"",status:true,dist:r.dist_km||0};
+        return {id:r.id,user:name,av:initials(name),avatar:r.avatar_url||null,bio:r.bio||"",status:true,dist:r.dist_km||0};
       });
       if(!cancelled) setNearby(list);
     })();
@@ -2987,7 +3048,7 @@ export default function App() {
       if(error) console.error("comment", error); else if(data?.id) { cid = data.id;
         const post=posts.find(p=>p.id===pid); if(post?.uid) notifyUser(post.uid,"comment",pid,`${user.name} commented on your post: ${txt.slice(0,80)}`); }
     }
-    const c={id:cid,user:uname,av:user.name.slice(0,2).toUpperCase(),text:txt,time:"just now",likes:0};
+    const c={id:cid,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,text:txt,time:"just now",likes:0};
     setPosts(ps=>ps.map(p=>p.id===pid?{...p,comments:[...p.comments,c]}:p));
     setDetail(prev=>prev?.id===pid?{...prev,comments:[...prev.comments,c]}:prev);
   };
@@ -3022,7 +3083,7 @@ export default function App() {
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
     // Automatic content check (server-side, Sightengine): the post starts
     // hidden (pending) and only goes live when the check clears it.
     if(savedInDb){
@@ -3056,7 +3117,7 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,show_zone,round_timestamps,personal_mode,allow_exact_pin,free_to_chat,is_admin").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,show_zone,round_timestamps,personal_mode,allow_exact_pin,free_to_chat,is_admin,avatar_url").eq("id",id).maybeSingle();
     if(data){
       setProfile(data);
       setPrivacySettings({
@@ -3217,7 +3278,7 @@ export default function App() {
     (data||[]).forEach(m=>{ const other=m.sender_id===user.id?m.receiver_id:m.sender_id; (byOther[other]=byOther[other]||[]).push(m); });
     const otherIds=Object.keys(byOther);
     if(!otherIds.length){ setConvos([]); return; }
-    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng").in("id",otherIds);
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng,avatar_url").in("id",otherIds);
     const byId=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
     // Per-chat read times from the database, so unread survives a reload.
     // No row for a chat means it was never opened: every incoming message counts.
@@ -3231,7 +3292,7 @@ export default function App() {
       if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
-      return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:unreadCount,graceUntil:null,active:true};
+      return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:unreadCount,graceUntil:null,active:true};
     });
     setConvos(list);
   };
@@ -3380,7 +3441,7 @@ export default function App() {
             {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
               onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
-              privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>setProfile(pr=>({...pr,...p}))}
+              privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>{setProfile(pr=>({...pr,...p})); if(p.avatar_url!==undefined) setPosts(ps=>ps.map(po=>po.uid===user.id?{...po,avatar:p.avatar_url}:po));}}
               isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>} 
           </>}
         </div>
