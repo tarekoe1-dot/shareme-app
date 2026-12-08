@@ -2279,7 +2279,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                     <div style={{fontSize:11,color:C.muted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{g.desc}</div>
                   </div>
                   <div style={{textAlign:"right",flexShrink:0}}>
-                    <div style={{fontSize:11,color:C.green,fontWeight:600}}>{g.members}/{g.maxMembers}</div>
+                    <div style={{fontSize:11,color:C.green,fontWeight:600}}>{g.members}/{g.maxMembers===Infinity?"∞":g.maxMembers}</div>
                     <div style={{fontSize:10,color:C.muted}}>members</div>
                     {(()=>{const band=distBand(g.dist);return <div style={{fontSize:9,color:band.color,marginTop:2}}>{band.label}</div>})()}
                   </div>
@@ -3501,7 +3501,7 @@ export default function App() {
       return {id:r.id,name:r.name,emoji:r.emoji||"💬",desc:r.description||"",owner:oname.toLowerCase().replace(/ /g,"_"),ownerAv:initials(oname),ownerId:r.owner_id,
         lat:r.lat??null,lng:r.lng??null,
         dist:(r.lat!=null&&r.lng!=null&&loc)?Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,r.lat,r.lng)*10)/10):null,
-        members:mems.length,maxMembers:r.max_members||10,msgs:gmsgs,active:true,createdAt:Date.parse(r.created_at),graceUntil:null,
+        members:mems.length,maxMembers:r.max_members==null?Infinity:(r.max_members||10),msgs:gmsgs,active:true,createdAt:Date.parse(r.created_at),graceUntil:null,
         isMember:mems.some(m=>m.user_id===user?.id)};
     });
     setGroups(list);
@@ -3536,7 +3536,7 @@ export default function App() {
       lat:loc?.lat??null,lng:loc?.lng??null,dist:null,members:1,maxMembers:maxM,msgs:[],active:true,createdAt:Date.now(),graceUntil:null,isMember:true};
     setGroups(gs=>[g,...gs]);
     if(!supabase||!user?.id) return;
-    const {data,error}=await supabase.from("groups").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null,max_members:maxM}).select("id").single();
+    const {data,error}=await supabase.from("groups").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null,max_members:maxM===Infinity?null:maxM}).select("id").single();
     if(error||!data){ console.error("create group",error); setGroups(gs=>gs.filter(x=>x.id!==tmpId)); return; }
     await supabase.from("group_members").insert({group_id:data.id,user_id:user.id});
     setGroups(gs=>gs.map(x=>x.id===tmpId?{...x,id:data.id}:x));
