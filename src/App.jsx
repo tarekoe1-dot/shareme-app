@@ -2521,6 +2521,7 @@ export default function App() {
   const [locationError,setLocationError]=useState(false);
   const [locationAttempt,setLocationAttempt]=useState(0);
   const [upConf,setUpConf]=useState(null);
+  const [postError,setPostError]=useState(null); // shown when saving a post fails — never pretend it saved
   const [sharesUsed,setSU]=useState(0);
   const [unread,setUnread]=useState(0);
   const [lastPostTime,setLastPostTime]=useState(null); // burst protection
@@ -2700,10 +2701,11 @@ export default function App() {
         user_id: user.id, type: p.type || "text", category: p.cat || "community",
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
-        duration_hours: p.durH ?? null,
+        duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
       }).select("id").single();
-      if(error) console.error("create post", error); else if(data?.id) dbId = data.id;
+      if(error){ console.error("create post", error); setPostError("Could not save your post: "+(error.message||"please try again.")); return; }
+      if(data?.id) dbId = data.id;
     }
     setPosts(ps=>[{id:dbId,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:0,nO:0,img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
     setSU(s=>s+1); setLastPostTime(Date.now());
@@ -2806,7 +2808,9 @@ export default function App() {
           )}
           {/* Main screens */}
           {!showThread&&<>
+            {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
             {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={setDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile}/>}
+
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation}/>}
             {tab==="chat"    &&<ChatTab
               myStatus={myStatus} onStatusToggle={()=>{setMyStatus(s=>!s);setPrivacySettings(p=>({...p,freeToChat:!p.freeToChat}));}}
