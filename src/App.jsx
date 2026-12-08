@@ -757,7 +757,15 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   // ── Nearby feed logic ──────────────────────────────────────
   // Reach: the Nearby feed only shows posts within your tier's radius, so
   // a free-tier user far away never sees a post made here.
-  const inReach=p=>t.r===Infinity||(p.dist||0)<=t.r;
+  // A post is visible when EITHER side can reach it: the viewer sees
+  // everything within their own tier radius, and a post also travels as
+  // far as its own reach (the wider of the zone its poster picked and
+  // the poster's tier radius, stored on the post at creation). Before
+  // this, only the viewer's radius counted, so a World user's post was
+  // invisible to a far-away Free user even though the poster paid for
+  // global reach.
+  const postReach=p=>Math.max(p.reachKm ?? 0, (gZ(p.locZone).km ?? 0.5));
+  const inReach=p=>(p.dist||0)<=Math.max(t.r,postReach(p));
   const unlocked=posts.filter(p=>!p.minT||TI[p.minT]<=TI[tier]);
   const locked=posts.filter(p=>p.minT&&TI[p.minT]>TI[tier]&&inReach(p));
   const nextLocked=[...locked].sort((a,b)=>a.dist-b.dist)[0];
@@ -1177,7 +1185,10 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
     // Post markers
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
     posts.forEach(post=>{
-      if(t.r!==Infinity&&(post.dist||0)>t.r) return; // outside your tier's reach
+      // Same rule as the feed: visible when either the viewer's radius or
+      // the post's own reach covers it.
+      const reach=Math.max(t.r, Math.max(post.reachKm ?? 0, (gZ(post.locZone).km ?? 0.5)));
+      if((post.dist||0)>reach) return; // outside reach
       const isLocked=post.minT&&TI[post.minT]>TI[tier];
       // Pin sits where the post was made (plus the small privacy offset),
       // so it stays put when the viewer moves. Posts made before locations
@@ -2954,6 +2965,8 @@ export default function App() {
       expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
       createdAt: row.created_at ? Date.parse(row.created_at) : Date.now(),
       lat: row.lat ?? null, lng: row.lng ?? null,
+      locZone: row.loc_zone || "area", // the reach the poster chose (area/local/city/region/global)
+      reachKm: row.reach_km ?? (gZ(row.loc_zone || "area").km ?? 0.5), // how far this post reaches (stored at creation)
       dist: (row.lat!=null&&row.lng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,row.lat,row.lng)*10)/10) : pinDistKm(row.id),
       time: timeAgo(row.created_at),
       likes: (likesByPost[row.id] || []).length,
@@ -3078,6 +3091,10 @@ export default function App() {
     const t=gT(tier);
     const burst=canPost(lastPostTime,t.burstMins);
     if(!burst.ok) return;
+    // How far this post reaches: the wider of the zone the poster picked
+    // and their own tier radius. A World post reaches everywhere (stored
+    // as 20000 km — JSON has no Infinity, same trap as the People list).
+    const reachKm = Math.max(t.r, (gZ(p.locZone).km ?? 0.5));
     const uname = user.name.toLowerCase().replace(/ /g,"_");
     let imageUrl;
     // Upload a photo to Supabase Storage instead of keeping it in memory.
@@ -3097,6 +3114,7 @@ export default function App() {
         user_id: user.id, type: p.type || "text", category: p.cat || "community",
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
+        reach_km: reachKm === Infinity ? 20000 : reachKm,
         lat: loc?.lat ?? null, lng: loc?.lng ?? null,
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
@@ -3105,7 +3123,7 @@ export default function App() {
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,reachKm,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
     // Automatic content check (server-side, Sightengine): the post starts
     // hidden (pending) and only goes live when the check clears it.
     if(savedInDb){
