@@ -152,13 +152,21 @@ const OLD_ZONE_KM = { exact:0, area:0.5, local:5, city:50, region:500, global:In
 const zoneKm = id => OLD_ZONE_KM[id] ?? 0.5;
 const gZ = id => LOC_ZONES.find(z=>z.id===id) || LOC_ZONES[0]; // default = area
 
-// Distance band helper — returns human label instead of exact km
+// Distance band helper — returns human label instead of exact km.
+// Unknown distance is null, never 0: null used to read as "Very close"
+// because null coerces to 0, so it must be handled before the bands.
 const distBand = km => {
+  if (km==null) return { label:"Distance unknown", color:C.muted };
   if (km < 0.15) return { label:"Very close 🟢", color:C.green };
   if (km < 0.5)  return { label:"Nearby 🟡",     color:C.gold  };
   if (km < 1)    return { label:"In the area 🟠", color:C.orange};
   return               { label:"Around here 🔵", color:C.blue  };
 };
+
+// A DM is really active only when the other person has Free to Chat on,
+// the distance is known, and they are within the viewer's tier radius.
+// Unknown distance (null) can never read as in range.
+const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.dist!=null&&person.dist<=viewerRadius;
 
 // ─── CATEGORIES ──────────────────────────────────────────────
 const CATS = [
@@ -521,11 +529,12 @@ function LikersModal({post,onClose,userId}) {
   );
 }
 
-function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onShowLikers}) {
+function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers}) {
   const [liked,setLiked]=useState(p.likedByMe||false);
   const [txt,setTxt]=useState("");
   const [report,setReport]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(false);
+  const [confirmCommentDelete,setConfirmCommentDelete]=useState(null); // comment id awaiting delete confirm, or null
   const [shared,setShared]=useState(false);
   const sharePost=async()=>{
     const r=await doShare(p);
@@ -617,7 +626,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
         <div style={{padding:"0 18px 12px"}}>
           <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{p.content}</p>
           {p.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"1px 7px",fontSize:10,color:C.muted,marginRight:4,marginBottom:4}}>#{t}</span>)}
-          {p.link&&<a href={p.link} target="_blank" rel="noopener noreferrer" style={{display:"flex",alignItems:"center",gap:8,marginTop:8,padding:"10px 13px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,color:C.accent,fontSize:13,textDecoration:"none"}}>🔗 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flex:1}}>{p.link}</span></a>}
+          {p.link&&<PostLink link={p.link}/>}
           {/* Stats + expiry */}
           <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0",borderTop:`1px solid ${C.border}`,flexWrap:"wrap",alignItems:"center"}}>
             <span style={{fontSize:12,color:C.muted}}>👁 {p.views}</span>
@@ -678,6 +687,15 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
                   {" "}<span style={{color:C.muted,fontWeight:400}}>{c.time}</span>
                 </div>
                 <p style={{fontSize:13,lineHeight:1.5}}>{c.text}</p>
+                {/* Delete — only on your own comments, two taps like post delete */}
+                {c.uid&&userId&&c.uid===userId&&(
+                  confirmCommentDelete===c.id
+                    ?<div style={{display:"flex",gap:7,marginTop:6}}>
+                      <button onClick={()=>{setConfirmCommentDelete(null);onDeleteComment&&onDeleteComment(p.id,c.id);}} style={{background:"#ff4d6d",border:"none",borderRadius:7,padding:"5px 10px",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:11}}>Yes, delete it</button>
+                      <button onClick={()=>setConfirmCommentDelete(null)} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,padding:"5px 10px",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:11}}>Keep it</button>
+                    </div>
+                    :<button onClick={()=>setConfirmCommentDelete(c.id)} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:11,padding:"4px 0 0",fontFamily:"DM Sans,sans-serif"}}>🗑 Delete</button>
+                )}
               </div>
             </div>
           ))}
@@ -699,6 +717,83 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
 function Av({av, avatar, style, onClick}) {
   if (avatar) return <img src={avatar} alt="" onClick={onClick} style={{...style, objectFit:"cover", display:"block"}}/>;
   return <div onClick={onClick} style={style}>{av}</div>;
+}
+
+// ─── LINK HELPERS: YouTube embeds + safe external links ───────
+// A post link is either a YouTube video (plays inside ShareMe) or an
+// ordinary web link (opens out, after a warning). Raw user HTML is never
+// rendered anywhere, and only the YouTube hosts below are ever embedded.
+const YT_HOSTS=new Set(["youtube.com","www.youtube.com","m.youtube.com","youtu.be","www.youtu.be"]);
+const YT_ID_RE=/^[A-Za-z0-9_-]{11}$/;
+function youTubeId(raw){
+  try{
+    const u=new URL(String(raw||"").trim());
+    const host=u.hostname.toLowerCase();
+    if(!YT_HOSTS.has(host)) return null;
+    let id=null;
+    if(host==="youtu.be"||host==="www.youtu.be") id=u.pathname.split("/").filter(Boolean)[0]||null;
+    else if(u.pathname==="/watch") id=u.searchParams.get("v");
+    else { const seg=u.pathname.split("/").filter(Boolean); if(["shorts","embed","live"].includes(seg[0])) id=seg[1]||null; }
+    return id&&YT_ID_RE.test(id)?id:null;
+  }catch(e){ return null; }
+}
+// Only http(s) URLs with a real host are ever openable. Everything else
+// (javascript:, data:, file:, vbscript:, bare text) is rejected at submit
+// and never rendered as a tappable link.
+function safeHttpUrl(raw){
+  try{
+    const u=new URL(String(raw||"").trim());
+    if((u.protocol!=="http:"&&u.protocol!=="https:")||!u.hostname) return null;
+    return u;
+  }catch(e){ return null; }
+}
+const SHORT_HOSTS=new Set(["bit.ly","t.co","tinyurl.com","goo.gl","cutt.ly","is.gd","rb.gy","shorturl.at","ow.ly","buff.ly","shorte.st","adf.ly","bitly.is"]);
+function isShortLink(raw){
+  const u=safeHttpUrl(raw);
+  return u?SHORT_HOSTS.has(u.hostname.replace(/^www\./,"").toLowerCase()):false;
+}
+
+// Renders a post link: a YouTube URL becomes an embedded player, any
+// other http(s) link becomes a row showing its real hostname. Tapping a
+// non-YouTube link asks first, so a misleading link never opens by
+// accident. Owns its own confirmation state, so the feed cards, the
+// detail view and the public preview all share the same behaviour.
+function PostLink({link}){
+  const [confirm,setConfirm]=useState(false);
+  if(!link) return null;
+  const yt=youTubeId(link);
+  if(yt) return (
+    <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#000"}}>
+      <div style={{position:"relative",paddingTop:"56.25%"}}>
+        <iframe src={"https://www.youtube-nocookie.com/embed/"+yt} title="YouTube video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:"none"}}/>
+      </div>
+    </div>
+  );
+  const url=safeHttpUrl(link);
+  if(!url) return null; // unsafe or malformed links are never tappable
+  const host=url.hostname;
+  const short=isShortLink(link);
+  return (<>
+    <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",marginTop:7,padding:"6px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,cursor:"pointer",color:C.accent,fontSize:12,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+      <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {host}</span>
+      <span style={{color:C.muted,fontSize:11,flexShrink:0}}>↗</span>
+    </button>
+    {confirm&&(
+      <div className="mb" onClick={e=>{e.stopPropagation();setConfirm(false);}} style={{position:"fixed",inset:0,zIndex:1300,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+        <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,margin:"0 auto",background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,marginBottom:6}}>You are leaving ShareMe</div>
+          <div style={{fontSize:12,color:C.muted,lineHeight:1.6,marginBottom:4}}>This link goes to:</div>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:4,wordBreak:"break-all"}}>{host}</div>
+          <div style={{fontSize:12,color:C.muted,wordBreak:"break-all",marginBottom:12}}>{link}</div>
+          {short&&<div style={{background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.35)",borderRadius:9,padding:"10px 12px",fontSize:12,color:C.gold,lineHeight:1.5,marginBottom:12}}>⚠️ This is a shortened link, so the real destination is hidden. Only continue if you trust who shared it.</div>}
+          <div style={{display:"flex",gap:9}}>
+            <button onClick={()=>setConfirm(false)} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"11px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Cancel</button>
+            <button onClick={()=>{setConfirm(false);window.open(url.href,"_blank","noopener,noreferrer");}} style={{flex:1,background:C.accent,border:"none",borderRadius:10,padding:"11px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Open link</button>
+          </div>
+        </div>
+      </div>
+    )}
+  </>);
 }
 
 // ─── POST CARD ────────────────────────────────────────────────
@@ -724,7 +819,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
-        {post.link&&<div style={{marginTop:7,padding:"6px 10px",background:C.surface,borderRadius:7,border:`1px solid ${C.border}`,color:C.accent,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {post.link}</div>}
+        {post.link&&<PostLink link={post.link}/>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
@@ -743,7 +838,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,onRetryLocation}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,onRetryLocation,blockedIds}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -762,11 +857,12 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const inReach=p=>(p.dist||0)<=postReach(p);
   const isExp=p=>p.expiresAt&&fmtExpiry(p.expiresAt)?.expired===true;
   const live=posts.filter(p=>!isExp(p));
-  const expiredPosts=posts.filter(isExp);
+  const expiredPosts=posts.filter(isExp).filter(p=>!(blockedIds&&blockedIds.has(p.uid)));
 
   // Automatic moderation: only approved posts are shown, plus your own
   // posts that are still under review (shown with a yellow card outline).
-  const visible=live.filter(p=>inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
+  // Blocked users' posts never show here.
+  const visible=live.filter(p=>inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
 
   // Per-user feed cap — no single user dominates
   const applyUserCap = (arr) => {
@@ -792,7 +888,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   // kept in state (a list of ids) so likes and approvals do not
   // reshuffle the feed under the user; it rebuilds only when the
   // visible set changes, or when Refresh is tapped.
-  const worldLive = live.filter(p=>postReach(p)>=20000&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId));
+  const worldLive = live.filter(p=>postReach(p)>=20000&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
   const [worldOrder,setWorldOrder]=useState([]);
   const worldKey = worldLive.map(p=>p.id).join(",");
   useEffect(()=>{ setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id)); },[worldKey]);
@@ -924,7 +1020,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
-        {post.link&&<div style={{marginTop:7,padding:"6px 10px",background:C.surface,borderRadius:7,border:`1px solid ${C.border}`,color:C.accent,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {post.link}</div>}
+        {post.link&&<PostLink link={post.link}/>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
@@ -949,6 +1045,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
   const [cat,setCat]=useState("community");
   const [text,setText]=useState("");
   const [link,setLink]=useState("");
+  const [linkErr,setLinkErr]=useState("");
   const [tags,setTags]=useState("");
   const [imgSrc,setImgSrc]=useState(null);
   const fileRef=useRef(null);
@@ -979,12 +1076,19 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
 
   const submit=()=>{
     if(!text.trim()||limitReached||charsLeft<0)return;
+    // Video means YouTube: the link must be a real YouTube video, so it
+    // can play inside ShareMe. A plain link must be a real http(s) URL.
+    if(type==="video"){
+      if(!youTubeId(link)){ setLinkErr("Paste a valid YouTube link (youtube.com or youtu.be)."); return; }
+    } else if(type==="link"&&link.trim()){
+      if(!safeHttpUrl(link)){ setLinkErr("Enter a valid link starting with http:// or https://"); return; }
+    }
     const tagArr=tags.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
-    onPost({type,cat,content:text,link:type==="link"?link:undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+    onPost({type,cat,content:text,link:(type==="link"||type==="video")?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
     onClose();
   };
 
-  const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"],["video","🎬","Video"]];
+  const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"],["video","🎬","YouTube"]];
 
   return (
     <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end"}}>
@@ -1001,7 +1105,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
         {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. Upgrade for more shares.</div>}
         {/* Type selector */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:7,marginBottom:12}}>
-          {types.map(([id,ico,lbl])=><button key={id} onClick={()=>{setType(id);setImgSrc(null);}} style={{padding:"8px 4px",borderRadius:9,cursor:"pointer",border:`1px solid ${type===id?C.accent:C.border}`,background:type===id?C.aS:C.surface,color:type===id?C.accent:C.muted,fontSize:10,fontWeight:600,fontFamily:"Syne,sans-serif",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}><span style={{fontSize:14}}>{ico}</span>{lbl}</button>)}
+          {types.map(([id,ico,lbl])=><button key={id} onClick={()=>{setType(id);setImgSrc(null);setLinkErr("");}} style={{padding:"8px 4px",borderRadius:9,cursor:"pointer",border:`1px solid ${type===id?C.accent:C.border}`,background:type===id?C.aS:C.surface,color:type===id?C.accent:C.muted,fontSize:10,fontWeight:600,fontFamily:"Syne,sans-serif",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}><span style={{fontSize:14}}>{ico}</span>{lbl}</button>)}
         </div>
         {/* Category */}
         <div style={{marginBottom:12}}>
@@ -1033,7 +1137,9 @@ function CreateModal({onPost,onClose,tier,sharesUsed}) {
           <Inp textarea rows={3} placeholder="What do you want to share?" value={text} onChange={e=>setText(e.target.value.slice(0,t.cl))} style={{paddingBottom:22}}/>
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
-        {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>setLink(e.target.value)} style={{marginBottom:10}}/>}
+        {(type==="link"||type==="video")&&<Inp placeholder={type==="video"?"YouTube link…":"URL / Link…"} value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
+        {type==="video"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Paste a YouTube link — the video plays inside ShareMe, no redirect.</div>}
+        {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
         {/* ── LOCATION ZONE PICKER ─────────────────────────── */}
@@ -1767,7 +1873,7 @@ function PublicPostPreview({state, post, onSignIn}) {
             <div style={{padding:"0 16px 14px"}}>
               <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{post.content}</p>
               {post.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"1px 7px",fontSize:10,color:C.muted,marginRight:4,marginBottom:4}}>#{t}</span>)}
-              {post.link&&<a href={post.link} target="_blank" rel="noopener noreferrer" style={{display:"flex",alignItems:"center",gap:8,marginTop:8,padding:"10px 13px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,color:C.accent,fontSize:13,textDecoration:"none"}}>🔗 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flex:1}}>{post.link}</span></a>}
+              {post.link&&<PostLink link={post.link}/>}
               <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0 2px",borderTop:`1px solid ${C.border}`}}>
                 <span style={{fontSize:12,color:C.muted}}>👁 {post.views||0}</span>
                 <span style={{fontSize:12,color:C.muted}}>❤️ {post.likes||0}</span>
@@ -2062,7 +2168,8 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
 
 // ─── PUBLIC PROFILE SCREEN ────────────────────────────────────
 // Shown when any @username is tapped anywhere in the app
-function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, currentUser}) {
+function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, currentUser, blocked, onBlock, onUnblock}) {
+  const [confirmBlock,setConfirmBlock]=useState(false);
   // Build a mock public profile from what we know about this user
   // In a real app this would be fetched from the server
   const isMe = profileUser.user === currentUser?.name?.toLowerCase().replace(/ /g,"_");
@@ -2139,7 +2246,10 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
                 :<span style={{fontSize:12,color:C.muted}}>Status off</span>
               }
               <span style={{color:C.border}}>·</span>
-              <span style={{fontSize:12,color:C.muted}}>{t.scope}</span>
+              {/* The Free tier's reach is called a "block", but a bare
+                  "Block" here looked like a block-user button and users
+                  tapped it. Say "Block radius" so it reads as a reach. */}
+              <span style={{fontSize:12,color:C.muted}}>{t.id==="free"?"Block radius":t.scope}</span>
             </div>
           )}
         </div>
@@ -2147,7 +2257,12 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
         {/* Action button */}
         {!isMe&&(
           <div style={{marginBottom:20}}>
-            {canMsg?(
+            {blocked?(
+              <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:13,padding:"13px 16px",marginBottom:10}}>
+                <div style={{fontSize:13,fontWeight:600,marginBottom:3}}>You blocked this person</div>
+                <div style={{fontSize:12,color:C.muted,lineHeight:1.6}}>Their posts are hidden from your feed and you can't message each other.</div>
+              </div>
+            ):canMsg?(
               <button onClick={()=>onOpenDM(profileUser)} style={{width:"100%",padding:13,borderRadius:13,background:`linear-gradient(135deg,${C.green},rgba(61,220,132,.7))`,border:"none",color:"#08080e",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15,cursor:"pointer",boxShadow:`0 4px 16px rgba(61,220,132,.35)`,display:"flex",alignItems:"center",justifyContent:"center",gap:9}}>
                 <span>💬</span> Message @{profileUser.user}
               </button>
@@ -2165,6 +2280,22 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
                   </div>
                 </div>
               </div>
+            )}
+            {/* Real block control: a clearly labelled button in the
+                action area, under Message. Two-tap confirm to block;
+                unblock is one tap. Only shown when we know this
+                person's id (onBlock/onUnblock are only passed then). */}
+            {onBlock&&onUnblock&&(
+              confirmBlock?(
+                <div style={{display:"flex",gap:8,marginTop:10}}>
+                  <button onClick={()=>{setConfirmBlock(false);onBlock();}} style={{flex:1,background:"#ff4d6d",border:"none",borderRadius:10,padding:"10px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Yes, block @{profileUser.user}</button>
+                  <button onClick={()=>setConfirmBlock(false)} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Cancel</button>
+                </div>
+              ):blocked?(
+                <button onClick={()=>onUnblock()} style={{width:"100%",marginTop:10,background:"none",border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Unblock @{profileUser.user}</button>
+              ):(
+                <button onClick={()=>setConfirmBlock(true)} style={{width:"100%",marginTop:10,background:"none",border:"1px solid rgba(255,77,109,.4)",borderRadius:10,padding:"10px 0",cursor:"pointer",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>🚫 Block @{profileUser.user}</button>
+              )
             )}
           </div>
         )}
@@ -2217,11 +2348,15 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
   const totalUnread=convos.reduce((a,c)=>a+(c.unread||0),0);
   const unreadGroups=groups.reduce((a,g)=>a+(g.unread||0),0);
 
-  // Check if convo is expired (grace ended) vs just out of range
+  // Check if convo is expired (grace ended) vs just out of range.
+  // Active is computed from live data at render time, never trusted
+  // from a stored flag: the other person must have Free to Chat on,
+  // the distance must be known, and they must be within the viewer's
+  // tier radius. Unknown distance or Free to Chat off means inactive.
   const convoState=(c)=>{
     if(c.graceUntil&&Date.now()>c.graceUntil) return "history"; // read-only history
     if(c.graceUntil&&Date.now()<c.graceUntil) return "grace";
-    if(!c.active) return "inactive";
+    if(!dmIsActive(c.with,t.r)) return "inactive";
     return "active";
   };
 
@@ -2636,7 +2771,7 @@ function CreateChannelModal({onClose,onCreate}) {
 }
 
 // ─── DM CHAT SCREEN ───────────────────────────────────────────
-function ChatScreen({convo,onBack,onSend,myStatus}) {
+function ChatScreen({convo,onBack,onSend,myStatus,tier}) {
   const [txt,setTxt]=useState("");
   const [msgs,setMsgs]=useState(convo.msgs);
   useEffect(()=>{ setMsgs(convo.msgs); },[convo]);
@@ -2645,7 +2780,10 @@ function ChatScreen({convo,onBack,onSend,myStatus}) {
 
   const isHistory=convo.graceUntil&&Date.now()>convo.graceUntil;
   const inGrace=convo.graceUntil&&Date.now()<convo.graceUntil;
-  const canSend=!isHistory&&myStatus&&convo.with.status&&convo.active;
+  // canSend follows the same live state as the DM list: the other person
+  // must have Free to Chat on, the distance must be known, and they must
+  // be within the viewer's tier radius. A stored active flag is never used.
+  const canSend=!isHistory&&myStatus&&dmIsActive(convo.with,gT(tier).r);
 
   const send=()=>{
     if(!txt.trim()||!canSend)return;
@@ -2694,7 +2832,7 @@ function ChatScreen({convo,onBack,onSend,myStatus}) {
         <div style={{background:"rgba(104,104,160,.06)",borderBottom:`1px solid ${C.border}`,padding:"8px 14px",display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
           <span>🔒</span>
           <span style={{fontSize:12,color:C.muted}}>
-            {!myStatus?"Turn on Free to Chat to reply":!person.status?"@"+person.user+" has their status off":"Out of range · 24h grace starts now"}
+            {!myStatus?"Turn on Free to Chat to reply":!person.status?"@"+person.user+" has their status off":person.dist==null?"Distance unknown · turn location on to check range":"Out of range · get back in range together to continue"}
           </span>
         </div>
       )}
@@ -3040,6 +3178,7 @@ export default function App() {
   const [convos,setConvos]=useState(INIT_CONVOS);
   const [groups,setGroups]=useState(INIT_GROUPS);
   const [channels,setChannels]=useState(INIT_CHANNELS);
+  const [blockedIds,setBlockedIds]=useState(new Set()); // ids of users this account blocked (public.blocks)
   const [activeChat,setActiveChat]=useState(null); // {type:"dm"|"group"|"channel", data}
   const [showCreateGroup,setShowCreateGroup]=useState(false);
   const [showCreateChannel,setShowCreateChannel]=useState(false);
@@ -3068,7 +3207,7 @@ export default function App() {
     setUser(null); setAuthed(false); setTier("free"); setLaunchUntil(null);
     setProfile(null);
     setPosts(INIT_POSTS); setPostsLoading(true);
-    setConvos(INIT_CONVOS); setGroups(INIT_GROUPS); setChannels(INIT_CHANNELS);
+    setConvos(INIT_CONVOS); setGroups(INIT_GROUPS); setChannels(INIT_CHANNELS); setBlockedIds(new Set());
     setNotifs([]); setUnread(0); setMsgUnread(0);
     setNearby([]); setLoc(null); setLocationError(false);
     setDetail(null); setLikersFor(null); setViewingProfile(null);
@@ -3172,7 +3311,7 @@ export default function App() {
       comments: (commentsByPost[row.id] || []).map(c => {
         const cp = profilesById[c.user_id];
         const cn = cp?.username || cp?.display_name || "user";
-        return {id: c.id, user: cn, av: initials(cn), avatar: cp?.avatar_url || null, text: c.content, time: timeAgo(c.created_at), likes: 0};
+        return {id: c.id, uid: c.user_id, user: cn, av: initials(cn), avatar: cp?.avatar_url || null, text: c.content, time: timeAgo(c.created_at), likes: 0};
       }),
     };
   };
@@ -3337,7 +3476,7 @@ export default function App() {
       if(error) console.error("comment", error); else if(data?.id) { cid = data.id;
         const post=posts.find(p=>p.id===pid); if(post?.uid) notifyUser(post.uid,"comment",pid,`${user.name} commented on your post: ${txt.slice(0,80)}`); }
     }
-    const c={id:cid,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,text:txt,time:"just now",likes:0};
+    const c={id:cid,uid:user?.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,text:txt,time:"just now",likes:0};
     setPosts(ps=>ps.map(p=>p.id===pid?{...p,comments:[...p.comments,c]}:p));
     setDetail(prev=>prev?.id===pid?{...prev,comments:[...prev.comments,c]}:prev);
   };
@@ -3465,6 +3604,17 @@ export default function App() {
     setDetail(null);
   };
 
+  // Delete your own comment — mirrors deletePost. The database policy
+  // "Users can delete their own comments" (delete using auth.uid() =
+  // user_id) already allows this; no SQL change was needed.
+  const deleteComment=async(postId,commentId)=>{
+    if(!supabase||!postId||!commentId) return;
+    const {error}=await supabase.from("comments").delete().eq("id",commentId);
+    if(error){ console.error("delete comment",error); setPostError("Could not delete your comment: "+(error.message||"please try again.")); return; }
+    setPosts(ps=>ps.map(p=>p.id===postId?{...p,comments:(p.comments||[]).filter(c=>c.id!==commentId)}:p));
+    setDetail(prev=>prev?.id===postId?{...prev,comments:(prev.comments||[]).filter(c=>c.id!==commentId)}:prev);
+  };
+
   // Share from a feed card: same share sheet / clipboard as the detail view.
   const sharePost=async post=>{
     const r=await doShare(post);
@@ -3527,7 +3677,7 @@ export default function App() {
     if(n.type==="message"&&n.actorId){
       const existing=convos.find(c=>c.with.id===n.actorId);
       if(existing) openDM(null,existing);
-      else openDM({id:n.actorId,user:"",av:"?",bio:"",status:true,dist:0});
+      else openDM({id:n.actorId,user:"",av:"?",bio:"",status:true,dist:null});
     } else if(n.postId){
       const post=posts.find(p=>p.id===n.postId);
       if(post) openDetail(post);
@@ -3594,11 +3744,14 @@ export default function App() {
       const pr=byId[oid];
       const name=pr?.username||pr?.display_name||"user";
       const msgs=byOther[oid].slice().reverse().map(m=>({id:m.id,from:m.sender_id===user.id?"me":"them",text:m.content,time:timeAgo(m.created_at),mine:m.sender_id===user.id}));
-      let dist=0;
+      // Unknown distance is null, never 0: a missing location on either
+      // side used to default to 0 km, which read as in range.
+      let dist=null;
       if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
-      return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:unreadCount,graceUntil:null,active:true};
+      const withPerson={id:oid,user:name,av:initials(name),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,dist};
+      return {id:"c-"+oid,with:withPerson,msgs,unread:unreadCount,graceUntil:null,active:dmIsActive(withPerson,gT(tier).r)};
     });
     setConvos(list);
   };
@@ -3623,6 +3776,9 @@ export default function App() {
     return ()=>clearInterval(iv);
   },[activeChat,authed]);
   const openDM=async(person,existingConvo)=>{
+    // A blocked person cannot be messaged, even from an old thread.
+    const otherId=existingConvo?.with?.id||person?.id;
+    if(otherId&&blockedIds.has(otherId)){ showToast("You blocked this person. Unblock them to message."); return; }
     if(existingConvo){
       // Await the read save: if it never lands, the chat badge comes back.
       const {error:readErr}=await supabase.from("dm_reads").upsert({user_id:user.id,other_id:existingConvo.with.id,last_read_at:new Date().toISOString()},{onConflict:"user_id,other_id"}); if(readErr) console.error("dm_reads",readErr);
@@ -3641,7 +3797,7 @@ export default function App() {
         setActiveChat({type:"dm",data:full});
         setConvos(cs=>cs.map(c=>c.id===existing.id?{...c,msgs,unread:0}:c));
       } else {
-        const nc={id:"c-"+person.id,with:person,msgs:[],unread:0,graceUntil:null,active:true};
+        const nc={id:"c-"+person.id,with:person,msgs:[],unread:0,graceUntil:null,active:dmIsActive(person,gT(tier).r)};
         setConvos(cs=>[nc,...cs]);
         setActiveChat({type:"dm",data:nc});
       }
@@ -3819,6 +3975,49 @@ export default function App() {
     setChannels(list);
   };
   useEffect(()=>{ if(authed) loadChannels(); },[authed]);
+
+  // ── Blocking ───────────────────────────────────────────────
+  // The signed-in user's block list (public.blocks). Loaded at sign-in
+  // and cleared on sign-out like the other per-user state. Blocked
+  // users' posts are hidden from the feed and World tab, and DMs with
+  // them are refused in openDM.
+  const loadBlocked=async()=>{
+    if(!supabase||!user?.id) return;
+    const {data,error}=await supabase.from("blocks").select("blocked_id").eq("blocker_id",user.id);
+    if(error){ console.error("load blocks",error); return; }
+    setBlockedIds(new Set((data||[]).map(r=>r.blocked_id)));
+  };
+  useEffect(()=>{ if(authed) loadBlocked(); },[authed]);
+  const blockUser=async userId=>{
+    if(!supabase||!user?.id||!userId||userId===user.id) return;
+    const {error}=await supabase.from("blocks").insert({blocker_id:user.id,blocked_id:userId});
+    if(error){ console.error("block user",error); showToast("Could not block this person. Please try again."); return; }
+    setBlockedIds(prev=>new Set(prev).add(userId));
+    showToast("Blocked");
+  };
+  const unblockUser=async userId=>{
+    if(!supabase||!user?.id||!userId) return;
+    const {error}=await supabase.from("blocks").delete().eq("blocker_id",user.id).eq("blocked_id",userId);
+    if(error){ console.error("unblock user",error); showToast("Could not unblock this person. Please try again."); return; }
+    setBlockedIds(prev=>{ const n=new Set(prev); n.delete(userId); return n; });
+    showToast("Unblocked");
+  };
+  // Open a public profile. Feed cards, comments and the detail view pass
+  // a profile object with no id (only the username), so look the id up in
+  // profiles by username before showing it — the Block button needs a
+  // real id, and profiles opened from the People list already carry one.
+  // If the id cannot be resolved (demo data), the profile still opens
+  // but no Block button is shown.
+  const viewProfile=async person=>{
+    if(!person) return;
+    if(person.id){ setViewingProfile(person); return; }
+    let pid=null;
+    if(supabase&&person.user){
+      const {data}=await supabase.from("profiles").select("id").eq("username",person.user).maybeSingle();
+      pid=data?.id||null;
+    }
+    setViewingProfile({...person,id:pid});
+  };
   // Poll the open channel thread so new broadcasts appear without refresh.
   useEffect(()=>{
     if(!activeChat||activeChat.type!=="channel"||!authed) return;
@@ -3853,7 +4052,9 @@ export default function App() {
     setChannels(cs=>[ch,...cs]);
     if(!supabase||!user?.id) return;
     const {data,error}=await supabase.from("channels").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null}).select("id").single();
-    if(error||!data){ console.error("create channel",error); setChannels(cs=>cs.filter(x=>x.id!==tmpId)); return; }
+    // Surface the real save error instead of failing silently: the channel
+    // was disappearing with no message, so the cause was invisible.
+    if(error||!data){ console.error("create channel",error); setChannels(cs=>cs.filter(x=>x.id!==tmpId)); showToast("Could not create the channel: "+(error?.message||"please try again.")); return; }
     await supabase.from("channel_followers").insert({channel_id:data.id,user_id:user.id});
     setChannels(cs=>cs.map(x=>x.id===tmpId?{...x,id:data.id}:x));
   };
@@ -3932,7 +4133,7 @@ export default function App() {
         <div style={{flex:1,overflowY:tab==="map"||showThread?"hidden":"auto"}}>
           {/* Active thread screens */}
           {showThread&&activeChat.type==="dm"&&(
-            <ChatScreen convo={activeChat.data} onBack={()=>setActiveChat(null)} onSend={sendMsg} myStatus={myStatus}/>
+            <ChatScreen convo={convos.find(c=>c.id===activeChat.data.id)||activeChat.data} onBack={()=>setActiveChat(null)} onSend={sendMsg} myStatus={myStatus} tier={tier}/>
           )}
           {showThread&&activeChat.type==="group"&&(
             <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>leaveGroup(activeChat.data)} onSend={sendGroupMsg}/>
@@ -3943,7 +4144,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} onRetryLocation={retryLocation}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} onRetryLocation={retryLocation} blockedIds={blockedIds}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
@@ -3952,7 +4153,7 @@ export default function App() {
               convos={convos} onOpenDM={openDM}
               groups={groups} onOpenGroup={openGroup} onCreateGroup={()=>setShowCreateGroup(true)} onDeleteGroup={deleteGroup}
               channels={channels} onOpenChannel={openChannel} onCreateChannel={()=>setShowCreateChannel(true)} onDeleteChannel={deleteChannel}
-              tier={tier} user={user} onViewProfile={setViewingProfile}
+              tier={tier} user={user} onViewProfile={viewProfile}
             />}
             {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead}/>}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
@@ -3983,7 +4184,7 @@ export default function App() {
       {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
-      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={setViewingProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onShowLikers={setLikersFor}/>}
+      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor}/>}
       {likersFor&&<LikersModal post={likersFor} userId={user?.id} onClose={()=>setLikersFor(null)}/>}
       {showModeration&&(
         <div className="mb" style={{position:"fixed",inset:0,zIndex:1200,background:C.bg,overflowY:"auto"}}>
@@ -4000,6 +4201,9 @@ export default function App() {
             onOpenDM={person=>{setViewingProfile(null);openDM(person);}}
             posts={posts}
             currentUser={user}
+            blocked={!!(viewingProfile.id&&blockedIds.has(viewingProfile.id))}
+            onBlock={viewingProfile.id?()=>blockUser(viewingProfile.id):undefined}
+            onUnblock={viewingProfile.id?()=>unblockUser(viewingProfile.id):undefined}
           />
         </div>
       )}
