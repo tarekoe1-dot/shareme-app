@@ -107,6 +107,18 @@ const fmtExpiry = (expiresAt) => {
   return              { label:`${m}m left`,                  color:C.accent,  urgent:true,  expired:false };
 };
 
+// Stable per-post approximate location: the pin offset is derived from the
+// post id, so each post has ONE fixed approximate spot (never the exact
+// position, and it never jumps around between renders).
+const hashStr = s => { let h=0; const str=String(s||""); for(let i=0;i<str.length;i++){ h=((h*31)+str.charCodeAt(i))|0; } return Math.abs(h); };
+const pinOffset = id => { const h=hashStr(id); const a=(h%1000)/1000*Math.PI*2; const r=0.0007+((h>>10)%1000)/1000*0.0011; return {dLat:Math.sin(a)*r, dLng:Math.cos(a)*r}; };
+const pinDistKm = id => { const o=pinOffset(id); return Math.max(0.1, Math.round(Math.hypot(o.dLat,o.dLng)*111*10)/10); };
+const haversineKm=(lat1,lng1,lat2,lng2)=>{
+  const R=6371, dLa=(lat2-lat1)*Math.PI/180, dLn=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLa/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLn/2)**2;
+  return 2*R*Math.asin(Math.sqrt(a));
+};
+
 // Is a post a personal (non-advertiser) post?
 const isPersonal = (post) => !post.isAd;
 
@@ -437,6 +449,14 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
   const [txt,setTxt]=useState("");
   const [report,setReport]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(false);
+  const [shared,setShared]=useState(false);
+  const sharePost=async()=>{
+    const text=p.content+(p.link?" "+p.link:"")+" — via ShareMe";
+    try{
+      if(navigator.share){ await navigator.share({text}); }
+      else if(navigator.clipboard){ await navigator.clipboard.writeText(text); setShared(true); setTimeout(()=>setShared(false),2000); }
+    }catch(e){ /* share sheet dismissed */ }
+  };
   const cat=gC(p.cat);
   const toggle=()=>{setLiked(l=>!l);onLike(p.id,!liked);};
   const submit=()=>{if(!txt.trim())return;onComment(p.id,txt.trim());setTxt("");};
@@ -527,7 +547,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
           {/* Stats + expiry */}
           <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0",borderTop:`1px solid ${C.border}`,flexWrap:"wrap",alignItems:"center"}}>
             <span style={{fontSize:12,color:C.muted}}>👁 {p.views}</span>
-            <span style={{fontSize:12,color:C.muted}}>❤️ {p.likes+(liked?1:0)}</span>
+            <span style={{fontSize:12,color:C.muted}}>❤️ {p.likes}</span>
             <span style={{fontSize:12,color:C.muted}}>💬 {p.comments?.length||0}</span>
             {(()=>{
               const exp=p.expiresAt?fmtExpiry(p.expiresAt):null;
@@ -567,8 +587,8 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete})
 
         {/* Actions */}
         <div style={{padding:"10px 18px 14px",borderTop:`1px solid ${C.border}`,display:"flex",gap:9}}>
-          <button onClick={toggle} style={{flex:1,background:liked?C.aS:C.surface,border:`1px solid ${liked?C.accent:C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:liked?C.accent:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>{liked?"❤️":"🤍"} {p.likes+(liked?1:0)}</button>
-          <button style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>↗ Share</button>
+          <button onClick={toggle} style={{flex:1,background:liked?C.aS:C.surface,border:`1px solid ${liked?C.accent:C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:liked?C.accent:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>{liked?"❤️":"🤍"} {p.likes}</button>
+          <button onClick={sharePost} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",gap:7}}>{shared?"✓ Copied":"↗ Share"}</button>
         </div>
 
         {/* Comments */}
@@ -649,7 +669,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
         {post.link&&<div style={{marginTop:7,padding:"6px 10px",background:C.surface,borderRadius:7,border:`1px solid ${C.border}`,color:C.accent,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {post.link}</div>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center"}}>
-        <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} {post.likes+(liked?1:0)}</button>
+        <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} {post.likes}</button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>
         {(()=>{
@@ -664,7 +684,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile}) {
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -745,7 +765,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile}) {
           {/* Info bar */}
           <div style={{margin:"0 13px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span style={{color:C.muted,fontSize:12}}>
-              <span style={{color:C.green,fontWeight:600}}>{nearbyFiltered.length} posts</span>
+              <span style={{color:C.green,fontWeight:600}}>{loading?"Loading…":nearbyFiltered.length+" posts"}</span>
               {" "}· {t.scope}
               <span style={{color:C.muted,fontSize:10}}> ({t.rl})</span>
             </span>
@@ -755,7 +775,13 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile}) {
             </div>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
-            {nearbyFiltered.length===0&&(
+            {loading&&nearbyFiltered.length===0&&(
+              <div style={{textAlign:"center",padding:"40px 20px"}}>
+                <div style={{fontSize:36,marginBottom:12}}>◌</div>
+                <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:16,color:C.text}}>Loading posts…</div>
+              </div>
+            )}
+            {!loading&&nearbyFiltered.length===0&&(
               <div style={{textAlign:"center",padding:"40px 20px"}}>
                 <div style={{fontSize:36,marginBottom:12}}>📍</div>
                 <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:16,color:C.text,marginBottom:8}}>Nothing nearby yet</div>
@@ -825,7 +851,7 @@ function WorldPostCard({post,onOpen,onLike}) {
         {post.link&&<div style={{marginTop:7,padding:"6px 10px",background:C.surface,borderRadius:7,border:`1px solid ${C.border}`,color:C.accent,fontSize:12,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {post.link}</div>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center"}}>
-        <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} {post.likes+(liked?1:0)}</button>
+        <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} {post.likes}</button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <span style={{color:C.muted,fontSize:11}}>👁 {post.views?.toLocaleString()}</span>
         {(()=>{
@@ -1069,8 +1095,10 @@ function MapView({posts,loc,tier,locationError,onRetryLocation}) {
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
     posts.forEach(post=>{
       const isLocked=post.minT&&TI[post.minT]>TI[tier];
-      const lat=(loc.lat+post.lO)+(Math.random()-.5)*.003;
-      const lng=(loc.lng+post.nO)+(Math.random()-.5)*.003;
+      // Stable per-post offset: each post has one fixed approximate spot.
+      const off=pinOffset(post.id);
+      const lat=loc.lat+off.dLat;
+      const lng=loc.lng+off.dLng;
       const cat=gC(post.cat);
       const color=isLocked?C.muted:cat.color||C.accent;
       const size=isLocked?9:13;
@@ -1318,7 +1346,7 @@ const LEGAL = {
   ]},
   privacy: {title:"Privacy Policy", updated:"8 December 2026", sections:[
     ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
-    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google, Apple, Facebook or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used on your device to find what is nearby. Only the location zone you select when posting is stored. Your live position is never sent to other users.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
+    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google, Apple, Facebook or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. Only the location zone you select when posting is stored with a post.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
     ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
     ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, and Stripe to process payments. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
@@ -1809,7 +1837,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
 }
 
 // ─── UNIFIED CHAT TAB ─────────────────────────────────────────
-function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onViewProfile}) {
+function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onViewProfile,nearby=[]}) {
   const [section,setSection]=useState("people"); // people | groups | channels | dms
   const t=gT(tier);
   const myGroup=groups.find(g=>g.owner===user?.name?.toLowerCase().replace(/ /g,"_"));
@@ -1865,9 +1893,9 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
             </div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <span style={{fontSize:11,color:C.muted,fontWeight:600}}>NEARBY · {t.scope}</span>
-              <span style={{fontSize:11,color:C.green}}>{NEARBY_PEOPLE.filter(p=>p.status).length} free to chat</span>
+              <span style={{fontSize:11,color:C.green}}>{nearby.length} free to chat</span>
             </div>
-            {NEARBY_PEOPLE.sort((a,b)=>a.dist-b.dist).map(person=>{
+            {nearby.map(person=>{
               const canMsg=myStatus&&person.status;
               const band=distBand(person.dist);
               return(
@@ -2148,6 +2176,7 @@ function ChannelScreen({channel,onBack,onToggleFollow}) {
 function ChatScreen({convo,onBack,onSend,myStatus}) {
   const [txt,setTxt]=useState("");
   const [msgs,setMsgs]=useState(convo.msgs);
+  useEffect(()=>{ setMsgs(convo.msgs); },[convo]);
   const bottomRef=useRef(null);
   useEffect(()=>{bottomRef.current?.scrollIntoView({behavior:"smooth"});},[msgs]);
 
@@ -2505,6 +2534,7 @@ export default function App() {
   const [tab,setTab]=useState("feed");
   const [tier,setTier]=useState("free");
   const [posts,setPosts]=useState(INIT_POSTS);
+  const [postsLoading,setPostsLoading]=useState(true);
   const [showCreate,setSC]=useState(false);
   const [detail,setDetail]=useState(null);
   const [loc,setLoc]=useState(null);
@@ -2512,9 +2542,12 @@ export default function App() {
   const [locationAttempt,setLocationAttempt]=useState(0);
   const [upConf,setUpConf]=useState(null);
   const [postError,setPostError]=useState(null); // shown when saving a post fails — never pretend it saved
-  const [sharesUsed,setSU]=useState(0);
+  // Daily shares are derived from the user's own posts, so they survive
+  // a refresh instead of resetting to zero.
+  const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
+  const sharesUsed=user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0;
   const [unread,setUnread]=useState(0);
-  const [lastPostTime,setLastPostTime]=useState(null); // burst protection
+  const lastPostTime=user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||null):null; // burst protection
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
   const [myStatus,setMyStatus]=useState(false);
@@ -2595,10 +2628,11 @@ export default function App() {
       img: row.image_url || undefined, tags: row.tags || [],
       isAd: !!row.is_ad, durH: row.duration_hours ?? 24,
       expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
-      dist: 0, time: timeAgo(row.created_at),
+      createdAt: row.created_at ? Date.parse(row.created_at) : Date.now(),
+      dist: pinDistKm(row.id), time: timeAgo(row.created_at),
       likes: (likesByPost[row.id] || []).length,
       likedByMe: (likesByPost[row.id] || []).some(l => l.user_id === user?.id),
-      reach: 0, views: 0, lO: 0, nO: 0, isDemo: false,
+      reach: 0, views: row.views || 0, isDemo: false,
       comments: (commentsByPost[row.id] || []).map(c => {
         const cp = profilesById[c.user_id];
         const cn = cp?.username || cp?.display_name || "user";
@@ -2612,7 +2646,7 @@ export default function App() {
     (async()=>{
       const {data: rows, error} = await supabase.from("posts")
         .select("*").order("created_at", {ascending:false}).limit(50);
-      if(error || cancelled) { if(error) console.error("load posts", error); return; }
+      if(error || cancelled) { if(error) console.error("load posts", error); if(!cancelled) setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
       const {data: profs} = await supabase.from("profiles").select("id,username,display_name").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
       const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
@@ -2627,7 +2661,7 @@ export default function App() {
       (cmts || []).forEach(c=>{ (commentsByPost[c.post_id] = commentsByPost[c.post_id] || []).push(c); });
       const likesByPost = {};
       (likes || []).forEach(l=>{ (likesByPost[l.post_id] = likesByPost[l.post_id] || []).push(l); });
-      if(!cancelled) setPosts((rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost)));
+      if(!cancelled) { setPosts((rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost))); setPostsLoading(false); }
     })();
     return ()=>{ cancelled = true; };
   },[authed]);
@@ -2659,6 +2693,29 @@ export default function App() {
     setLocationError(false);
     setLocationAttempt(attempt=>attempt+1);
   };
+
+  // Publish my recent location so nearby people can find me. Only a
+  // distance is ever returned to other users, never my coordinates.
+  const [nearby,setNearby]=useState([]);
+  useEffect(()=>{
+    if(!supabase||!user?.id||!loc) return;
+    supabase.from("profiles").update({last_lat:loc.lat,last_lng:loc.lng,last_seen:new Date().toISOString()}).eq("id",user.id);
+  },[loc,user?.id]);
+  useEffect(()=>{
+    if(!authed||!supabase||!user?.id||!loc||!myStatus){ setNearby([]); return; }
+    let cancelled=false;
+    (async()=>{
+      const t=gT(tier);
+      const {data,error}=await supabase.rpc("nearby_users",{p_lat:loc.lat,p_lng:loc.lng,p_radius_km:t.r});
+      if(error||cancelled){ if(error) console.error("load nearby",error); return; }
+      const list=(data||[]).map(r=>{
+        const name=r.username||r.display_name||"user";
+        return {id:r.id,user:name,av:initials(name),bio:r.bio||"",status:true,dist:r.dist_km||0};
+      });
+      if(!cancelled) setNearby(list);
+    })();
+    return ()=>{cancelled=true;};
+  },[authed,loc,myStatus,tier]);
 
   const like=async(id,l)=>{
     setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1)}:p));
@@ -2706,8 +2763,7 @@ export default function App() {
       if(error){ console.error("create post", error); setPostError("Could not save your post: "+(error.message||"please try again.")); return; }
       if(data?.id) dbId = data.id;
     }
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:0,nO:0,img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
-    setSU(s=>s+1); setLastPostTime(Date.now());
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
   };
   // ── Step 4: the paid tier comes from profiles.tier, which only the
   // Stripe webhook changes after a confirmed payment. The app never
@@ -2764,29 +2820,91 @@ export default function App() {
     setDetail(null);
   };
 
-  // DM handlers
-  const openDM=(person,existingConvo)=>{
+  // Opening a post counts as a view (server-side increment, one per open).
+  const openDetail=async(post)=>{
+    setDetail(post);
+    if(!supabase||!post?.id) return;
+    const {error}=await supabase.rpc("bump_post_views",{p_post_id:post.id});
+    if(error){ console.error("bump views",error); return; }
+    setPosts(ps=>ps.map(p=>p.id===post.id?{...p,views:(p.views||0)+1}:p));
+    setDetail(d=>d&&d.id===post.id?{...d,views:(d.views||0)+1}:d);
+  };
+
+  // DM handlers — messages live in the public.messages table now.
+  const loadMessagesFor=async(otherId)=>{
+    if(!supabase||!user?.id) return [];
+    const {data,error}=await supabase.from("messages").select("id,sender_id,receiver_id,content,created_at")
+      .or(`and(sender_id.eq.${user.id},receiver_id.eq.${otherId}),and(sender_id.eq.${otherId},receiver_id.eq.${user.id})`)
+      .order("created_at",{ascending:true}).limit(200);
+    if(error){ console.error("load messages",error); return []; }
+    return (data||[]).map(m=>({id:m.id,from:m.sender_id===user.id?"me":"them",text:m.content,time:timeAgo(m.created_at),mine:m.sender_id===user.id}));
+  };
+  const loadConvos=async()=>{
+    if(!supabase||!user?.id) return;
+    const {data,error}=await supabase.from("messages").select("id,sender_id,receiver_id,content,created_at")
+      .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`).order("created_at",{ascending:false}).limit(200);
+    if(error){ console.error("load convos",error); return; }
+    const byOther={};
+    (data||[]).forEach(m=>{ const other=m.sender_id===user.id?m.receiver_id:m.sender_id; (byOther[other]=byOther[other]||[]).push(m); });
+    const otherIds=Object.keys(byOther);
+    if(!otherIds.length){ setConvos([]); return; }
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng").in("id",otherIds);
+    const byId=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
+    const list=otherIds.map(oid=>{
+      const pr=byId[oid];
+      const name=pr?.username||pr?.display_name||"user";
+      const msgs=byOther[oid].slice().reverse().map(m=>({id:m.id,from:m.sender_id===user.id?"me":"them",text:m.content,time:timeAgo(m.created_at),mine:m.sender_id===user.id}));
+      let dist=0;
+      if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
+      return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:0,graceUntil:null,active:true};
+    });
+    setConvos(list);
+  };
+  useEffect(()=>{ if(authed) loadConvos(); },[authed]);
+  // Poll the open DM thread so incoming messages appear without refresh.
+  useEffect(()=>{
+    if(!activeChat||activeChat.type!=="dm"||!authed) return;
+    const otherId=activeChat.data.with.id;
+    const convoId=activeChat.data.id;
+    const iv=setInterval(async()=>{
+      const msgs=await loadMessagesFor(otherId);
+      if(!msgs.length) return;
+      setConvos(cs=>cs.map(c=>c.id===convoId?{...c,msgs}:c));
+      setActiveChat(prev=>prev?.data?.id===convoId?{...prev,data:{...prev.data,msgs}}:prev);
+    },5000);
+    return ()=>clearInterval(iv);
+  },[activeChat,authed]);
+  const openDM=async(person,existingConvo)=>{
     if(existingConvo){
-      setActiveChat({type:"dm",data:existingConvo});
-      setConvos(cs=>cs.map(c=>c.id===existingConvo.id?{...c,unread:0}:c));
+      const msgs=await loadMessagesFor(existingConvo.with.id);
+      const full={...existingConvo,msgs};
+      setActiveChat({type:"dm",data:full});
+      setConvos(cs=>cs.map(c=>c.id===existingConvo.id?{...c,msgs,unread:0}:c));
       setMsgUnread(0);
     } else {
       if(!myStatus||!person.status)return;
       const existing=convos.find(c=>c.with.id===person.id);
       if(existing){
-        setActiveChat({type:"dm",data:existing});
-        setConvos(cs=>cs.map(c=>c.id===existing.id?{...c,unread:0}:c));
+        const msgs=await loadMessagesFor(person.id);
+        const full={...existing,msgs};
+        setActiveChat({type:"dm",data:full});
+        setConvos(cs=>cs.map(c=>c.id===existing.id?{...c,msgs,unread:0}:c));
       } else {
-        const nc={id:"c"+Date.now(),with:person,msgs:[],unread:0,graceUntil:null,active:true};
+        const nc={id:"c-"+person.id,with:person,msgs:[],unread:0,graceUntil:null,active:true};
         setConvos(cs=>[nc,...cs]);
         setActiveChat({type:"dm",data:nc});
       }
     }
     setTab("chat");
   };
-  const sendMsg=(convoId,msg)=>{
+  const sendMsg=async(convoId,msg)=>{
     setConvos(cs=>cs.map(c=>c.id===convoId?{...c,msgs:[...c.msgs,msg]}:c));
     setActiveChat(prev=>prev?.data?.id===convoId?{...prev,data:{...prev.data,msgs:[...prev.data.msgs,msg]}}:prev);
+    if(!supabase||!user?.id) return;
+    const otherId=activeChat?.data?.with?.id||convos.find(c=>c.id===convoId)?.with?.id;
+    if(!otherId) return;
+    const {error}=await supabase.from("messages").insert({sender_id:user.id,receiver_id:otherId,content:msg.text});
+    if(error) console.error("send message",error);
   };
 
   // Group handlers
@@ -2841,7 +2959,6 @@ export default function App() {
             </div>}
           </div>
           <div style={{display:"flex",alignItems:"center",gap:7}}>
-            <div onClick={()=>setTab("upgrade")} style={{cursor:"pointer",background:t.cs,border:`1px solid ${t.color}55`,borderRadius:7,padding:"3px 8px",fontSize:10,color:t.color,fontWeight:700,fontFamily:"Syne,sans-serif",display:"flex",alignItems:"center",gap:3}}>{t.icon} {t.scope}</div>
             <button onClick={()=>setSC(true)} style={{background:C.accent,border:"none",borderRadius:9,width:30,height:30,cursor:"pointer",fontSize:17,color:"white",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:`0 2px 9px ${C.aG}`}}>+</button>
           </div>
         </div>}
@@ -2861,10 +2978,11 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={setDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={setViewingProfile} loading={postsLoading}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation}/>}
             {tab==="chat"    &&<ChatTab
+              nearby={nearby}
               myStatus={myStatus} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               convos={convos} onOpenDM={openDM}
               groups={groups} onOpenGroup={openGroup} onCreateGroup={()=>setShowCreateGroup(true)} onDeleteGroup={deleteGroup}
