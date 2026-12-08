@@ -2180,14 +2180,6 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
         desc="When on, you appear in nearby people's Chat tab. Turn off to be completely invisible while still browsing."
         value={settings.freeToChat} onChange={save("freeToChat")}/>
 
-      <Row icon="📍" title="Show post location zone"
-        desc="Display the location zone (e.g. 'City area') on your posts. Turning off shows posts with no location hint."
-        value={settings.showZoneOnPost} onChange={save("showZoneOnPost")}/>
-
-      <Row icon="🕐" title="Round post timestamps"
-        desc="Show 'this morning' instead of exact times to prevent routine pattern tracking."
-        value={settings.roundTimestamps} onChange={save("roundTimestamps")}/>
-
       <Row icon="👤" title="Personal account mode"
         desc="On: new posts start on the broad Area zone. Off: they start on your Default post location anchor above. You can still change the zone each time you post."
         value={settings.personalMode} onChange={save("personalMode")}/>
@@ -3228,8 +3220,8 @@ export default function App() {
   const [msgUnread,setMsgUnread]=useState(0);
   // Privacy — ghost by default
   const [privacySettings,setPrivacySettings]=useState({
-    defaultZone:"area", freeToChat:false, showZoneOnPost:true,
-    roundTimestamps:true, personalMode:true, allowExactPin:false,
+    defaultZone:"area", freeToChat:false,
+    personalMode:true, allowExactPin:false,
   });
   const [bprefs,setBprefs]=useState({...DEFAULT_BPREFS});
   const [showOnboarding,setShowOnboarding]=useState(false);
@@ -3258,7 +3250,7 @@ export default function App() {
     setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false); setShowCreateChannel(false);
     setActiveChat(null); setTab("feed");
     setMyStatus(false);
-    setPrivacySettings({defaultZone:"area",freeToChat:false,showZoneOnPost:true,roundTimestamps:true,personalMode:true,allowExactPin:false});
+    setPrivacySettings({defaultZone:"area",freeToChat:false,personalMode:true,allowExactPin:false});
     setBprefs({...DEFAULT_BPREFS});
     setOpenReportCount(0); setExportState(null); setUpConf(null); setToast(null); setPostError(null); setReturnedFromCheckout(false);
   };
@@ -3594,14 +3586,12 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,show_zone,round_timestamps,personal_mode,allow_exact_pin,free_to_chat,is_admin,avatar_url").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,personal_mode,allow_exact_pin,free_to_chat,is_admin,avatar_url").eq("id",id).maybeSingle();
     if(data){
       setProfile(data);
       setPrivacySettings({
         defaultZone:data.default_zone||"area",
         freeToChat:!!data.free_to_chat,
-        showZoneOnPost:data.show_zone!==false,
-        roundTimestamps:data.round_timestamps!==false,
         personalMode:data.personal_mode!==false,
         allowExactPin:!!data.allow_exact_pin,
       });
@@ -3611,7 +3601,7 @@ export default function App() {
   const savePrivacySettings=async(next)=>{
     setPrivacySettings(next); setMyStatus(next.freeToChat);
     if(!supabase||!user?.id)return;
-    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,show_zone:next.showZoneOnPost,round_timestamps:next.roundTimestamps,personal_mode:next.personalMode,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
+    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,personal_mode:next.personalMode,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
     if(error) console.error("save privacy",error);
   };
   const refreshTier=async(uid)=>{
