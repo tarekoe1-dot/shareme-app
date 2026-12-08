@@ -1207,8 +1207,7 @@ function BoostScreen({posts,tier}) {
 }
 
 // ─── NOTIFICATIONS SCREEN ────────────────────────────────────
-function NotifsScreen({bprefs,onOpenBroadcastSettings}) {
-  const [notifs,setNotifs]=useState(NOTIFS);
+function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMarkAllRead}) {
   const [activeTab,setActiveTab]=useState("activity"); // broadcasts hidden until they are real
   const unreadActivity=notifs.filter(n=>n.unread).length;
   // Filter broadcasts to only enabled categories
@@ -1233,11 +1232,16 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings}) {
         <div style={{padding:"0 14px"}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
             <span style={{color:C.muted,fontSize:12}}>{unreadActivity} unread</span>
-            {unreadActivity>0&&<button onClick={()=>setNotifs(n=>n.map(x=>({...x,unread:false})))} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 10px",color:C.muted,cursor:"pointer",fontSize:11}}>Mark all read</button>}
+            {unreadActivity>0&&<button onClick={onMarkAllRead} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 10px",color:C.muted,cursor:"pointer",fontSize:11}}>Mark all read</button>}
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:7}}>
+            {notifs.length===0&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"20px 15px",textAlign:"center"}}>
+              <div style={{fontSize:24,marginBottom:8}}>🔔</div>
+              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>No alerts yet</div>
+              <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>When someone likes or comments on your posts, or sends you a message, it will show up here.</div>
+            </div>}
             {notifs.map(n=>(
-              <div key={n.id} onClick={()=>setNotifs(ns=>ns.map(x=>x.id===n.id?{...x,unread:false}:x))}
+              <div key={n.id} onClick={()=>onOpenNotif&&onOpenNotif(n)}
                 style={{background:n.unread?C.aS:C.card,border:`1px solid ${n.unread?C.aG:C.border}`,borderRadius:12,padding:"11px 14px",display:"flex",alignItems:"flex-start",gap:11,cursor:"pointer",transition:"all .2s"}}>
                 <div style={{width:34,height:34,borderRadius:9,background:C.surface,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>{n.icon}</div>
                 <div style={{flex:1,minWidth:0}}>
@@ -2560,7 +2564,12 @@ export default function App() {
   // a refresh instead of resetting to zero.
   const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
   const sharesUsed=user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0;
-  const [unread,setUnread]=useState(0);
+  const [unread,setUnread]=useState(0); // unread alerts badge
+  // Real alerts live in public.notifications. Unread DMs are messages that
+  // arrived after this session started, or after the thread was last opened.
+  const [notifs,setNotifs]=useState([]);
+  const sessionStartRef=useRef(Date.now());
+  const lastReadRef=useRef({});
   const lastPostTime=user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||null):null; // burst protection
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
@@ -2733,7 +2742,8 @@ export default function App() {
   const like=async(id,l)=>{
     setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1)}:p));
     if(!supabase || !user?.id) return;
-    if(l) { const {error} = await supabase.from("post_likes").insert({post_id:id, user_id:user.id}); if(error) console.error("like", error); }
+    if(l) { const {error} = await supabase.from("post_likes").insert({post_id:id, user_id:user.id}); if(error) console.error("like", error);
+      else { const post=posts.find(p=>p.id===id); if(post?.uid) notifyUser(post.uid,"like",id,`${user.name} liked your post`); } }
     else { const {error} = await supabase.from("post_likes").delete().eq("post_id", id).eq("user_id", user.id); if(error) console.error("unlike", error); }
   };
   const comment=async(pid,txt)=>{
@@ -2741,7 +2751,8 @@ export default function App() {
     let cid = Date.now();
     if(supabase && user?.id){
       const {data, error} = await supabase.from("comments").insert({post_id:pid, user_id:user.id, content:txt}).select("id").single();
-      if(error) console.error("comment", error); else if(data?.id) cid = data.id;
+      if(error) console.error("comment", error); else if(data?.id) { cid = data.id;
+        const post=posts.find(p=>p.id===pid); if(post?.uid) notifyUser(post.uid,"comment",pid,`${user.name} commented on your post: ${txt.slice(0,80)}`); }
     }
     const c={id:cid,user:uname,av:user.name.slice(0,2).toUpperCase(),text:txt,time:"just now",likes:0};
     setPosts(ps=>ps.map(p=>p.id===pid?{...p,comments:[...p.comments,c]}:p));
@@ -2843,6 +2854,50 @@ export default function App() {
     setDetail(d=>d&&d.id===post.id?{...d,views:(d.views||0)+1}:d);
   };
 
+  // Real alerts: a like, comment or DM writes a row for the recipient, so
+  // the Alerts tab shows it. Never notify yourself.
+  const notifyUser=async(recipientId,type,postId,content)=>{
+    if(!supabase||!user?.id||!recipientId||recipientId===user.id) return;
+    const {error}=await supabase.from("notifications").insert({user_id:recipientId,actor_id:user.id,type,post_id:postId||null,content});
+    if(error) console.error("notify",error);
+  };
+  const loadNotifs=async()=>{
+    if(!supabase||!user?.id) return;
+    const {data,error}=await supabase.from("notifications").select("id,actor_id,type,post_id,content,is_read,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(50);
+    if(error){ console.error("load notifs",error); return; }
+    const actorIds=[...new Set((data||[]).map(n=>n.actor_id))];
+    let names={};
+    if(actorIds.length){
+      const {data:profs}=await supabase.from("profiles").select("id,username,display_name").in("id",actorIds);
+      names=Object.fromEntries((profs||[]).map(p=>[p.id,p.username||p.display_name||"Someone"]));
+    }
+    const icons={like:"❤️",comment:"💬",message:"✉️"};
+    const list=(data||[]).map(n=>({id:n.id,icon:icons[n.type]||"🔔",
+      text:n.content||`${names[n.actor_id]||"Someone"} ${n.type==="like"?"liked your post":n.type==="comment"?"commented on your post":"sent you a message"}`,
+      time:timeAgo(n.created_at),unread:!n.is_read,type:n.type,postId:n.post_id,actorId:n.actor_id}));
+    setNotifs(list);
+    setUnread(list.filter(n=>n.unread).length);
+  };
+  useEffect(()=>{ if(authed) loadNotifs(); },[authed]);
+  const openNotif=async(n)=>{
+    setNotifs(ns=>ns.map(x=>x.id===n.id?{...x,unread:false}:x));
+    setUnread(u=>Math.max(0,u-1));
+    if(supabase) supabase.from("notifications").update({is_read:true}).eq("id",n.id);
+    if(n.type==="message"&&n.actorId){
+      const existing=convos.find(c=>c.with.id===n.actorId);
+      if(existing) openDM(null,existing);
+      else openDM({id:n.actorId,user:"",av:"?",bio:"",status:true,dist:0});
+    } else if(n.postId){
+      const post=posts.find(p=>p.id===n.postId);
+      if(post) openDetail(post);
+    }
+  };
+  const markAllNotifsRead=async()=>{
+    setNotifs(ns=>ns.map(x=>({...x,unread:false})));
+    setUnread(0);
+    if(supabase&&user?.id) supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false);
+  };
+
   // DM handlers — messages live in the public.messages table now.
   const loadMessagesFor=async(otherId)=>{
     if(!supabase||!user?.id) return [];
@@ -2869,11 +2924,19 @@ export default function App() {
       const msgs=byOther[oid].slice().reverse().map(m=>({id:m.id,from:m.sender_id===user.id?"me":"them",text:m.content,time:timeAgo(m.created_at),mine:m.sender_id===user.id}));
       let dist=0;
       if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
-      return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:0,graceUntil:null,active:true};
+      const lr=lastReadRef.current[oid]||sessionStartRef.current;
+      const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&new Date(m.created_at).getTime()>lr).length;
+      return {id:"c-"+oid,with:{id:oid,user:name,av:initials(name),bio:pr?.bio||"",status:!!pr?.free_to_chat,dist},msgs,unread:unreadCount,graceUntil:null,active:true};
     });
     setConvos(list);
   };
   useEffect(()=>{ if(authed) loadConvos(); },[authed]);
+  // Poll for new messages and alerts so they appear without a refresh.
+  useEffect(()=>{
+    if(!authed) return;
+    const iv=setInterval(()=>{ loadConvos(); loadNotifs(); },15000);
+    return ()=>clearInterval(iv);
+  },[authed]);
   // Poll the open DM thread so incoming messages appear without refresh.
   useEffect(()=>{
     if(!activeChat||activeChat.type!=="dm"||!authed) return;
@@ -2889,6 +2952,7 @@ export default function App() {
   },[activeChat,authed]);
   const openDM=async(person,existingConvo)=>{
     if(existingConvo){
+      lastReadRef.current[existingConvo.with.id]=Date.now();
       const msgs=await loadMessagesFor(existingConvo.with.id);
       const full={...existingConvo,msgs};
       setActiveChat({type:"dm",data:full});
@@ -2896,6 +2960,7 @@ export default function App() {
       setMsgUnread(0);
     } else {
       if(!myStatus||!person.status)return;
+      lastReadRef.current[person.id]=Date.now();
       const existing=convos.find(c=>c.with.id===person.id);
       if(existing){
         const msgs=await loadMessagesFor(person.id);
@@ -2918,6 +2983,7 @@ export default function App() {
     if(!otherId) return;
     const {error}=await supabase.from("messages").insert({sender_id:user.id,receiver_id:otherId,content:msg.text});
     if(error) console.error("send message",error);
+    else notifyUser(otherId,"message",null,`${user.name} sent you a message`);
   };
 
   // Group handlers
@@ -3002,7 +3068,7 @@ export default function App() {
               channels={channels} onOpenChannel={openChannel}
               tier={tier} user={user} onViewProfile={setViewingProfile}
             />}
-            {tab==="notifs"  &&<NotifsScreen bprefs={bprefs}/>}
+            {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead}/>}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
             {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
@@ -3018,7 +3084,7 @@ export default function App() {
             const col=tb.id==="upgrade"?C.gold:tb.id==="chat"?C.green:C.accent;
             const bc=tb.badgeColor||C.accent;
             return(
-              <button key={tb.id} className="nb" onClick={()=>{setTab(tb.id);if(tb.id!=="chat")setActiveChat(null);if(tb.id==="notifs")setUnread(0);}} style={{flex:1,background:"none",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"4px 0",color:active?col:C.muted,position:"relative"}}>
+              <button key={tb.id} className="nb" onClick={()=>{setTab(tb.id);if(tb.id!=="chat")setActiveChat(null);if(tb.id==="notifs")markAllNotifsRead();}} style={{flex:1,background:"none",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"4px 0",color:active?col:C.muted,position:"relative"}}>
                 <span style={{fontSize:14}}>{tb.icon}</span>
                 <span style={{fontSize:9,fontFamily:"Syne,sans-serif",fontWeight:600}}>{tb.label}</span>
                 {tb.badge>0&&!active&&<div style={{position:"absolute",top:0,right:"10%",minWidth:14,height:14,borderRadius:7,background:bc,display:"flex",alignItems:"center",justifyContent:"center",fontSize:8,color:"white",fontWeight:700,padding:"0 3px"}}>{tb.badge}</div>}
