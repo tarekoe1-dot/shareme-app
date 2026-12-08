@@ -264,6 +264,7 @@ const FBIcon=()=><svg width="19" height="19" viewBox="0 0 24 24" fill="#1877F2">
 
 function AuthScreen({onAuth}) {
   const [mode,setMode]=useState("social");
+  const [legal,setLegal]=useState(null);
   const [loading,setLoading]=useState(null);
   const [authError,setAuthError]=useState("");
   const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState("login");
@@ -313,6 +314,7 @@ function AuthScreen({onAuth}) {
       {loading===id&&<Spin color={col}/>}
     </button>
   );
+  if(legal) return <LegalScreen doc={legal} onBack={()=>setLegal(null)}/>;
   return (
     <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:`radial-gradient(ellipse at 50% -20%,rgba(255,77,109,.18) 0%,${C.bg} 60%)`}}>
       <div style={{width:"100%",maxWidth:380}}>
@@ -334,7 +336,7 @@ function AuthScreen({onAuth}) {
               <button className="sb" onClick={()=>doSocial("phone")} style={{padding:"12px",display:"flex",alignItems:"center",justifyContent:"center",gap:8,borderRadius:13,border:`1px solid ${C.border}`,background:C.card,cursor:"pointer",color:C.muted,fontFamily:"DM Sans,sans-serif",fontSize:13}}>{loading==="phone"?<Spin/>:"📱"} Phone</button>
             </div>
             {authError&&<div role="status" style={{marginTop:12,color:"#ff9aab",fontSize:12}}>{authError}</div>}
-            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:18,lineHeight:1.7}}>By continuing you agree to our <span style={{color:C.accent,cursor:"pointer"}}>Terms</span> & <span style={{color:C.accent,cursor:"pointer"}}>Privacy Policy</span>. We use your location 📍</div>
+            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:18,lineHeight:1.7}}>By continuing you agree to our <span onClick={()=>setLegal("terms")} style={{color:C.accent,cursor:"pointer"}}>Terms</span> & <span onClick={()=>setLegal("privacy")} style={{color:C.accent,cursor:"pointer"}}>Privacy Policy</span>. We use your location 📍</div>
           </>
         ):(
           <div style={{animation:"fU .3s ease both"}}>
@@ -1314,6 +1316,56 @@ function UpgradeScreen({tier,onSelect}) {
 }
 
 // ─── PROFILE SCREEN ───────────────────────────────────────────
+
+// ─── LEGAL PAGES ──────────────────────────────────────────────
+// Terms of Service and Privacy Policy. Wording reflects what the app
+// actually does today; update it whenever behaviour changes.
+const LEGAL = {
+  terms: {title:"Terms of Service", updated:"8 December 2026", sections:[
+    ["1. What ShareMe is","ShareMe is a location-based sharing app. People share posts, photos, events and offers that others can discover nearby, on a map, or around the world, depending on the subscription tier.\n\nShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com."],
+    ["2. Who can use ShareMe","You must be at least 16 years old to create an account. By creating an account you confirm that you meet this requirement and that the details you provide are accurate."],
+    ["3. Your account","You are responsible for keeping your sign-in details safe and for everything done through your account. Tell us straight away if you believe your account has been used without your permission. We may suspend or close accounts that break these terms."],
+    ["4. What you share","You are responsible for what you post. You must not share anything illegal, misleading, or harmful, including hate speech, harassment, threats, explicit sexual content involving anyone under 18, spam, scams, or content that infringes someone else's rights.\n\nYou keep ownership of what you post. By posting, you give ShareMe a licence to display it to other users as the app is designed to do, for as long as the post is live."],
+    ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin on a tier that allows it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
+    ["6. Subscriptions and payments","Some features are paid. Payments are not yet switched on: nothing in the app currently takes money from you, and the upgrade screens say so. When payments go live, they will be processed securely by Stripe, and you will see the price, billing period and renewal terms before you pay.\n\nPaid subscriptions renew automatically until you cancel. You can cancel at any time and keep access until the end of the period you have paid for. Refunds follow EU consumer law."],
+    ["7. Content moderation","We may remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
+    ["8. Availability and liability","ShareMe is provided as it is. We work to keep it running, but we do not guarantee it will always be available or error free. Nothing in these terms limits rights you have under EU or Greek consumer law that cannot be limited."],
+    ["9. Changes to these terms","We may update these terms when the app or the law changes. We will show the new version in the app and update the date above. Continuing to use ShareMe after a change means you accept the updated terms."],
+    ["10. Governing law","These terms are governed by the laws of Greece and the European Union. If you are a consumer, you keep the protection of the mandatory laws of the country where you live."],
+  ]},
+  privacy: {title:"Privacy Policy", updated:"8 December 2026", sections:[
+    ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
+    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google, Apple, Facebook or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used on your device to find what is nearby. Only the location zone you select when posting is stored. Your live position is never sent to other users.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
+    ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
+    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, and Stripe to process payments once payments are switched on. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
+    ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
+    ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
+    ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time.\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
+    ["8. Deleting your account","To delete your account and your data, email tarekhelayil@hotmail.com from the address you signed up with and ask for deletion. We will confirm once it is done. An in-app delete button is planned."],
+    ["9. Children","ShareMe is for people aged 16 and over. We do not knowingly collect data from anyone younger. If you believe a child under 16 has created an account, contact us and we will close it."],
+    ["10. Cookies and local storage","ShareMe uses only what is needed to keep you signed in, stored in your browser or device. We do not use advertising or tracking cookies."],
+    ["11. Changes to this policy","We may update this policy when the app or the law changes. We will show the new version in the app and update the date above."],
+  ]},
+};
+function LegalScreen({doc,onBack}) {
+  const d=LEGAL[doc];
+  return (
+    <div style={{padding:"18px 14px 100px"}}>
+      <div style={{display:"flex",alignItems:"center",gap:11,marginBottom:4}}>
+        <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:20,padding:"0 4px",display:"flex",alignItems:"center"}}>←</button>
+        <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:20}}>{d.title}</div>
+      </div>
+      <div style={{color:C.muted,fontSize:12,marginBottom:18,paddingLeft:35}}>Last updated: {d.updated}</div>
+      {d.sections.map(([h,b])=>(
+        <div key={h} style={{marginBottom:16}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:5}}>{h}</div>
+          <div style={{fontSize:13,color:C.muted,lineHeight:1.7,whiteSpace:"pre-line"}}>{b}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[]}) {
   // Real stats, computed from the user's own posts — nothing hardcoded.
   const myName = user.name.toLowerCase().replace(/ /g,"_");
@@ -1326,6 +1378,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const t=gT(tier);
   const [editing,setEditing]=useState(false);
   const [showPrivacy,setShowPrivacy]=useState(false);
+  const [legal,setLegal]=useState(null);
   const [bio,setBio]=useState("Sharing the best of my city 📍");
   const [website,setWebsite]=useState("");
   const [instagram,setInstagram]=useState("");
@@ -1339,6 +1392,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const pl={google:"Google",apple:"Apple ID",facebook:"Facebook",twitter:"X",email:"Email",phone:"Phone"};
   // The privacy screen was never rendered — the button set showPrivacy but nothing opened.
   if(showPrivacy) return <PrivacySettingsScreen tier={tier} privacySettings={privacySettings} onUpdate={onPrivacyUpdate} onBack={()=>setShowPrivacy(false)}/>;
+  if(legal) return <LegalScreen doc={legal} onBack={()=>setLegal(null)}/>;
   return (
     <div style={{padding:"18px 14px 100px"}}>
       {/* Card */}
@@ -1455,6 +1509,10 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       <button onClick={()=>setShowPrivacy(true)} style={{width:"100%",padding:13,borderRadius:11,background:C.card,border:`1px solid ${C.teal}`,color:C.teal,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,marginBottom:10}}>
         👻 Location Privacy Settings
       </button>
+      <div style={{display:"flex",gap:9,marginBottom:10}}>
+        <button onClick={()=>setLegal("terms")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>📄 Terms of Service</button>
+        <button onClick={()=>setLegal("privacy")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🔒 Privacy Policy</button>
+      </div>
       <button onClick={()=>onTab("upgrade")} className="btn-primary" style={{width:"100%",padding:13,borderRadius:11,background:`linear-gradient(135deg,${C.accent},${C.purple})`,border:"none",color:"white",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:`0 4px 14px ${C.aG}`}}>Upgrade Plan ✦</button>
     </div>
   );
