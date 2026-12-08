@@ -2472,6 +2472,7 @@ export default function App() {
       const session=data.session;
       if(session?.user){
         setUser({
+          id:session.user.id,
           name:session.user.user_metadata?.full_name||session.user.email?.split("@")[0]||"You",
           provider:session.user.app_metadata?.provider||"email",
         });
@@ -2481,6 +2482,7 @@ export default function App() {
     const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,session)=>{
       if(session?.user){
         setUser({
+          id:session.user.id,
           name:session.user.user_metadata?.full_name||session.user.email?.split("@")[0]||"You",
           provider:session.user.app_metadata?.provider||"email",
         });
@@ -2492,6 +2494,64 @@ export default function App() {
     });
     return()=>subscription.unsubscribe();
   },[]);
+
+  // ── Step 3: real posts from Supabase ────────────────────────
+  const timeAgo = ts => {
+    if(!ts) return "just now";
+    const s = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
+    if(s < 60) return "just now";
+    if(s < 3600) return Math.floor(s / 60) + "m ago";
+    if(s < 86400) return Math.floor(s / 3600) + "h ago";
+    return Math.floor(s / 86400) + "d ago";
+  };
+  const initials = name => (name || "U").slice(0, 2).toUpperCase();
+  const mapDbPost = (row, profilesById, commentsByPost, likesByPost) => {
+    const prof = profilesById[row.user_id];
+    const uname = prof?.username || prof?.display_name || "user";
+    return {
+      id: row.id, user: uname, av: initials(uname),
+      type: row.type || "text", cat: row.category || "community",
+      content: row.content, link: row.link || undefined,
+      img: row.image_url || undefined, tags: row.tags || [],
+      isAd: !!row.is_ad, durH: row.duration_hours ?? 24,
+      expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
+      dist: 0, time: timeAgo(row.created_at),
+      likes: (likesByPost[row.id] || []).length,
+      likedByMe: (likesByPost[row.id] || []).some(l => l.user_id === user?.id),
+      reach: 0, views: 0, lO: 0, nO: 0, isDemo: false,
+      comments: (commentsByPost[row.id] || []).map(c => {
+        const cp = profilesById[c.user_id];
+        const cn = cp?.username || cp?.display_name || "user";
+        return {id: c.id, user: cn, av: initials(cn), text: c.content, time: timeAgo(c.created_at), likes: 0};
+      }),
+    };
+  };
+  useEffect(()=>{
+    if(!authed || !supabase) return;
+    let cancelled = false;
+    (async()=>{
+      const {data: rows, error} = await supabase.from("posts")
+        .select("*").order("created_at", {ascending:false}).limit(50);
+      if(error || cancelled) { if(error) console.error("load posts", error); return; }
+      const userIds = [...new Set((rows || []).map(r=>r.user_id))];
+      const {data: profs} = await supabase.from("profiles").select("id,username,display_name").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
+      const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
+      const postIds = (rows || []).map(r=>r.id);
+      const {data: cmts} = postIds.length
+        ? await supabase.from("comments").select("*").in("post_id", postIds).order("created_at", {ascending:true})
+        : {data: []};
+      const {data: likes} = postIds.length
+        ? await supabase.from("post_likes").select("post_id,user_id").in("post_id", postIds)
+        : {data: []};
+      const commentsByPost = {};
+      (cmts || []).forEach(c=>{ (commentsByPost[c.post_id] = commentsByPost[c.post_id] || []).push(c); });
+      const likesByPost = {};
+      (likes || []).forEach(l=>{ (likesByPost[l.post_id] = likesByPost[l.post_id] || []).push(l); });
+      if(!cancelled) setPosts((rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost)));
+    })();
+    return ()=>{ cancelled = true; };
+  },[authed]);
+
 
   useEffect(()=>{
     if(!authed)return;
@@ -2520,17 +2580,52 @@ export default function App() {
     setLocationAttempt(attempt=>attempt+1);
   };
 
-  const like=(id,l)=>setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1)}:p));
-  const comment=(pid,txt)=>{
-    const c={id:Date.now(),user:user.name.toLowerCase().replace(/ /g,"_"),av:user.name.slice(0,2).toUpperCase(),text:txt,time:"just now",likes:0};
+  const like=async(id,l)=>{
+    setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1)}:p));
+    if(!supabase || !user?.id) return;
+    if(l) { const {error} = await supabase.from("post_likes").insert({post_id:id, user_id:user.id}); if(error) console.error("like", error); }
+    else { const {error} = await supabase.from("post_likes").delete().eq("post_id", id).eq("user_id", user.id); if(error) console.error("unlike", error); }
+  };
+  const comment=async(pid,txt)=>{
+    const uname = user.name.toLowerCase().replace(/ /g,"_");
+    let cid = Date.now();
+    if(supabase && user?.id){
+      const {data, error} = await supabase.from("comments").insert({post_id:pid, user_id:user.id, content:txt}).select("id").single();
+      if(error) console.error("comment", error); else if(data?.id) cid = data.id;
+    }
+    const c={id:cid,user:uname,av:user.name.slice(0,2).toUpperCase(),text:txt,time:"just now",likes:0};
     setPosts(ps=>ps.map(p=>p.id===pid?{...p,comments:[...p.comments,c]}:p));
     setDetail(prev=>prev?.id===pid?{...prev,comments:[...prev.comments,c]}:prev);
   };
-  const newPost=p=>{
+  const newPost=async p=>{
     const t=gT(tier);
     const burst=canPost(lastPostTime,t.burstMins);
     if(!burst.ok) return;
-    setPosts(ps=>[{id:Date.now(),user:user.name.toLowerCase().replace(/ /g,"_"),av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:(Math.random()-.5)*.002,nO:(Math.random()-.5)*.002,...p,isDemo:false},...ps]);
+    const uname = user.name.toLowerCase().replace(/ /g,"_");
+    let imageUrl;
+    // Upload a photo to Supabase Storage instead of keeping it in memory.
+    if(p.img && typeof p.img === "string" && p.img.startsWith("data:") && supabase && user?.id){
+      try{
+        const res = await fetch(p.img);
+        const blob = await res.blob();
+        const path = user.id + "/" + Date.now() + ".jpg";
+        const {error: upErr} = await supabase.storage.from("post-images").upload(path, blob, {contentType: blob.type || "image/jpeg"});
+        if(upErr) console.error("photo upload", upErr);
+        else imageUrl = supabase.storage.from("post-images").getPublicUrl(path).data.publicUrl;
+      }catch(e){ console.error("photo upload", e); }
+    } else if(p.img){ imageUrl = p.img; }
+    let dbId = Date.now();
+    if(supabase && user?.id){
+      const {data, error} = await supabase.from("posts").insert({
+        user_id: user.id, type: p.type || "text", category: p.cat || "community",
+        content: p.content, link: p.link || null, image_url: imageUrl || null,
+        tags: p.tags || [], loc_zone: p.locZone || "area",
+        duration_hours: p.durH ?? null,
+        expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
+      }).select("id").single();
+      if(error) console.error("create post", error); else if(data?.id) dbId = data.id;
+    }
+    setPosts(ps=>[{id:dbId,user:uname,av:user.name.slice(0,2).toUpperCase(),dist:0,time:"just now",likes:0,reach:0,views:0,comments:[],lO:0,nO:0,img:imageUrl,...p,img:imageUrl,isDemo:false},...ps]);
     setSU(s=>s+1); setLastPostTime(Date.now());
   };
   const selectTier=id=>{setTier(id);setUpConf(id);setTimeout(()=>setUpConf(null),3000);};
