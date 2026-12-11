@@ -3513,10 +3513,17 @@ export default function App() {
     const uname = user.name.toLowerCase().replace(/ /g,"_");
     let cid = Date.now();
     if(supabase && user?.id){
-      // Automatic text check: block clearly harmful comments before saving.
+      // Automatic text check: block comments that are not approved before
+      // saving. moderate-post returns "pending" (held) for flagged text
+      // such as profanity, not only "rejected" for severe content, and
+      // comments have no held-for-review queue like posts do, so a held
+      // comment used to be saved live anyway. That is why "fuck you"
+      // appeared live on 11 December 2026. Block rejected and held.
+      // Masking with asterisks was considered the same day and rejected
+      // by Tareq: blocking is simpler and safer.
       try{
         const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{text:txt}});
-        if(mod?.decision==="rejected"){ showToast("This comment couldn't be posted — it goes against the community rules."); return; }
+        if(mod?.decision && mod.decision!=="approved"){ showToast("This comment couldn't be posted — it goes against the community rules."); return; }
       }catch(e){ console.error("moderate comment",e); }
       const {data, error} = await supabase.from("comments").insert({post_id:pid, user_id:user.id, content:txt}).select("id").single();
       if(error) console.error("comment", error); else if(data?.id) { cid = data.id;
