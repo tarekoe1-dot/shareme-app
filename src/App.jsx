@@ -3763,7 +3763,11 @@ export default function App() {
       const dist=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,d.lat,d.lng)*10)/10);
       return dist===d.dist ? d : {...d,dist};
     });
-  },[loc]);
+  // posts.length too (12 Dec 2026): if the last known location arrives
+  // before the posts finish loading, the recompute runs on an empty
+  // feed and distances stay Unknown even though the banner says they
+  // are from your last known place. Rerun when posts arrive.
+  },[loc,posts.length]);
 
 
   // Ask for the device location on sign-in, and re-ask every 5 minutes
