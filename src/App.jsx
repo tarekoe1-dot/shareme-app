@@ -4167,9 +4167,31 @@ export default function App() {
     else if(r==="shared") showToast("Link shared ✓");
   };
 
+  // Fresh post fetch: feed posts are a snapshot from sign-in, so a
+  // comment alert opened later showed the picture with 0 comments,
+  // the comment arrived after the snapshot (12 Dec 2026). Opening a
+  // post now refetches it with its comments, likes and comment likes.
+  const fetchFreshPost=async(postId)=>{
+    if(!supabase||!postId) return null;
+    const {data:row,error}=await supabase.from("posts").select("*").eq("id",postId).maybeSingle();
+    if(error||!row){ if(error) console.error("fetch fresh post",error); return null; }
+    const {data:cmts}=await supabase.from("comments").select("*").eq("post_id",row.id).order("created_at",{ascending:true});
+    const profileIds=[...new Set([row.user_id,...(cmts||[]).map(c=>c.user_id)])];
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id",profileIds);
+    const profilesById=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
+    const {data:likes}=await supabase.from("post_likes").select("post_id,user_id").eq("post_id",row.id);
+    const commentLikesById=await fetchCommentLikes((cmts||[]).map(c=>c.id));
+    return mapDbPost(row,profilesById,{[row.id]:cmts||[]},{[row.id]:likes||[]},commentLikesById);
+  };
   // Opening a post counts as a view (server-side increment, one per open).
   const openDetail=async(post)=>{
     setDetail(post);
+    fetchFreshPost(post?.id).then(fresh=>{
+      if(!fresh) return;
+      setDetail(d=>d&&d.id===fresh.id?{...fresh,views:Math.max(fresh.views||0,d.views||0)}:d);
+      setPosts(ps=>ps.map(p=>p.id===fresh.id?{...p,comments:fresh.comments,likes:fresh.likes,likedByMe:fresh.likedByMe}:p));
+      setMyHistory(h=>({...h,posts:h.posts.map(p=>p.id===fresh.id?{...p,comments:fresh.comments,likes:fresh.likes}:p)}));
+    });
     if(!supabase||!post?.id) return;
     const {data:counted,error}=await supabase.rpc("bump_post_views",{p_post_id:post.id});
     if(error){ console.error("bump views",error); return; }
@@ -4260,8 +4282,9 @@ export default function App() {
       if(existing) openDM(null,existing);
       else openDM({id:n.actorId,user:"",av:"?",bio:"",status:true,dist:null});
     } else if(n.postId){
-      const post=posts.find(p=>p.id===n.postId);
+      const post=posts.find(p=>p.id===n.postId)||myHistory.posts.find(p=>p.id===n.postId);
       if(post) openDetail(post);
+      else { const fresh=await fetchFreshPost(n.postId); if(fresh) openDetail(fresh); else showToast("That post is no longer available."); }
     }
   };
   // Opening Alerts clears the badge (12 Dec 2026): seen means read.
