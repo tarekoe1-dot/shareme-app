@@ -540,7 +540,59 @@ function LikersModal({post,onClose,userId}) {
   );
 }
 
-function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers,onLikeComment}) {
+// ─── WHO VIEWED MY POST ─────────────────────────────────────────
+// Only the person who posted can see this (12 Dec 2026). Everyone
+// else sees the view count only. The database policy enforces it:
+// post authors can read post_views for their own posts, nobody else.
+function ViewersModal({post,onClose,userId}) {
+  const [viewers,setViewers]=useState(null);
+  useEffect(()=>{
+    let cancelled=false;
+    (async()=>{
+      if(!supabase){ setViewers([]); return; }
+      const {data:rows,error}=await supabase.from("post_views").select("user_id,viewed_at").eq("post_id",post.id).order("viewed_at",{ascending:false});
+      if(error||cancelled){ if(error) console.error("viewers",error); if(!cancelled) setViewers([]); return; }
+      const ids=[...new Set((rows||[]).map(r=>r.user_id).filter(id=>id!==post.uid))];
+      if(ids.length===0){ if(!cancelled) setViewers([]); return; }
+      const {data:profs}=await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ids);
+      const byId={}; (profs||[]).forEach(pr=>byId[pr.id]=pr);
+      const whenById={}; (rows||[]).forEach(r=>{ if(!whenById[r.user_id]) whenById[r.user_id]=r.viewed_at; });
+      if(!cancelled) setViewers(ids.map(id=>{
+        const pr=byId[id]||{};
+        const name=pr.display_name||pr.username||"user";
+        return {id,name,uname:pr.username||name,avatar:pr.avatar_url||null,when:whenById[id]?timeAgo(whenById[id]):""};
+      }));
+    })();
+    return ()=>{cancelled=true;};
+  },[post.id]);
+  const count=post.views||0;
+  return (
+    <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:1300,background:"rgba(0,0,0,.85)",backdropFilter:"blur(6px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+      <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"22px 22px 0 0",border:`1px solid ${C.border}`,maxHeight:"70vh",overflowY:"auto",padding:"14px 18px 28px"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15}}>👁 {count} {count===1?"view":"views"}</div>
+          <button onClick={onClose} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,width:32,height:32,cursor:"pointer",color:C.muted,fontSize:16}}>×</button>
+        </div>
+        <div style={{color:C.muted,fontSize:11,marginBottom:8}}>Only you can see who viewed your post.</div>
+        {viewers===null
+          ?<div style={{color:C.muted,fontSize:13,padding:"12px 0"}}>Loading…</div>
+          :viewers.length===0
+            ?<div style={{color:C.muted,fontSize:13,padding:"12px 0"}}>No viewers yet, apart from you.</div>
+            :viewers.map(v=>(
+              <div key={v.id} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderTop:`1px solid ${C.border}`}}>
+                <Av av={(v.name||"U").slice(0,2).toUpperCase()} avatar={v.avatar} style={{width:34,height:34,borderRadius:10,background:`linear-gradient(135deg,${C.blue},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700}}/>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:13,fontWeight:600}}>{v.name}</div>
+                  <div style={{fontSize:11,color:C.muted}}>@{v.uname}{v.when?" · "+v.when:""}</div>
+                </div>
+              </div>
+            ))}
+      </div>
+    </div>
+  );
+}
+
+function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers,onLikeComment,onShowViewers}) {
   const [liked,setLiked]=useState(p.likedByMe||false);
   const [txt,setTxt]=useState("");
   const [report,setReport]=useState(false);
@@ -643,7 +695,9 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
           {p.link&&<PostLink link={p.link}/>}
           {/* Stats + expiry */}
           <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0",borderTop:`1px solid ${C.border}`,flexWrap:"wrap",alignItems:"center"}}>
-            <span style={{fontSize:12,color:C.muted}}>👁 {p.views}</span>
+            {isMine
+              ?<span onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(p);}} title="See who viewed your post" style={{fontSize:12,color:C.blue,cursor:"pointer",fontWeight:600}}>👁 {p.views} ›</span>
+              :<span style={{fontSize:12,color:C.muted}}>👁 {p.views}</span>}
             <span onClick={()=>onShowLikers&&onShowLikers(p)} style={{fontSize:12,color:C.muted,cursor:"pointer"}}>❤️ {p.likes}</span>
             <span style={{fontSize:12,color:C.muted}}>💬 {p.comments?.length||0}</span>
             <WeatherBadge post={p}/>
@@ -1014,7 +1068,7 @@ function WeatherBadge({post}){
 }
 
 // ─── POST CARD ────────────────────────────────────────────────
-function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,onShowLikers}) {
+function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,onShowLikers,userId,onShowViewers}) {
   const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike(post.id,!liked);};
   const cat=gC(post.cat);
@@ -1042,7 +1096,9 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
-        <span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>
+        {userId&&post.uid===userId
+          ?<button onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(post);}} title="See who viewed your post" style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:11,fontWeight:600,padding:0,fontFamily:"DM Sans,sans-serif"}}>👁 {post.views} ›</button>
+          :<span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>}
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
@@ -1056,7 +1112,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -1197,7 +1253,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
                 <button onClick={()=>setFeedTab("world")} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:11,padding:"10px 22px",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Explore World Feed →</button>
               </div>
             )}
-            {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers}/>)}
+            {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/>)}
             {/* Expired posts leave the feed for everyone. The author
                 keeps them forever in their profile history, so they
                 are not shown dimmed and unclickable here any more. */}
@@ -1214,7 +1270,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {worldFiltered.map(p=>(
-              <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers}/>
+              <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/>
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
           </div>
@@ -1226,7 +1282,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
 // ─── WORLD POST CARD ──────────────────────────────────────────
 // Like PostCard but shows country flag instead of distance
-function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
+function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowViewers}) {
   const [liked,setLiked]=useState(post.likedByMe||false);
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike&&onLike(post.id,!liked);};
   const cat=gC(post.cat);
@@ -1251,7 +1307,9 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
-        <span style={{color:C.muted,fontSize:11}}>👁 {post.views?.toLocaleString()}</span>
+        {userId&&post.uid===userId
+          ?<button onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(post);}} title="See who viewed your post" style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:11,fontWeight:600,padding:0,fontFamily:"DM Sans,sans-serif"}}>👁 {post.views?.toLocaleString()} ›</button>
+          :<span style={{color:C.muted,fontSize:11}}>👁 {post.views?.toLocaleString()}</span>}
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
@@ -3472,6 +3530,7 @@ export default function App() {
   const [previewAuth,setPreviewAuth]=useState(null); // null | "login" | "signup" — AuthScreen opened from the public preview
   const deepOpenedRef=useRef(false); // auto-open the linked post once per load, so closing it does not re-open it
   const [likersFor,setLikersFor]=useState(null);
+  const [viewersFor,setViewersFor]=useState(null);
   // Last known location on this device (12 Dec 2026): restored at once
   // so distances are not all Unknown while GPS loads, or when location
   // permission is off in this browser. A fresh fix replaces it, and
@@ -4609,7 +4668,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
@@ -4649,8 +4708,9 @@ export default function App() {
       {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
-      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor} onLikeComment={likeComment}/>}
+      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
       {likersFor&&<LikersModal post={likersFor} userId={user?.id} onClose={()=>setLikersFor(null)}/>}
+      {viewersFor&&<ViewersModal post={viewersFor} userId={user?.id} onClose={()=>setViewersFor(null)}/>}
       {showModeration&&(
         <div className="mb" style={{position:"fixed",inset:0,zIndex:1200,background:C.bg,overflowY:"auto"}}>
           <ModerationScreen onBack={()=>setShowModeration(false)} onPostRemoved={id=>setPosts(ps=>ps.filter(p=>p.id!==id))} onCountChange={setOpenReportCount}/>
