@@ -721,8 +721,10 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
                 style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15,cursor:"pointer"}}>@{p.user}</span>
               {p.isAd&&<span style={{background:C.gS,color:C.gold,border:`1px solid rgba(245,200,66,.3)`,borderRadius:4,padding:"1px 5px",fontSize:9,fontWeight:700}}>AD</span>}
             </div>
-            <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2}}><span style={{color:C.muted,fontSize:11}}>{p.time}</span><CatBadge id={p.cat}/></div>
+            <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2,flexWrap:"wrap"}}><span style={{color:C.muted,fontSize:11}}>{p.time}</span><CatBadge id={p.cat}/></div>
           </div>
+          <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>📍 {p.dist!=null?p.dist+"km":(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
+          <WeatherBadge post={p}/>
         </div>
 
         {/* Image */}
