@@ -362,7 +362,17 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   const [loading,setLoading]=useState(null);
   const [authError,setAuthError]=useState("");
   const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState(initialMode==="signup"?"signup":"login");
+  const [ageConfirmed,setAgeConfirmed]=useState(false);
+  const rememberAgeConfirmation=()=>{try{localStorage.setItem("shareme_age_confirmation_pending",JSON.stringify({age_confirmed_at:new Date().toISOString(),terms_version:"2026-12-12"}));}catch{}};
+  const ageCheckbox=(
+    <label style={{display:"flex",alignItems:"flex-start",gap:10,padding:"12px 13px",border:`1px solid ${ageConfirmed?C.accent:C.border}`,borderRadius:12,background:ageConfirmed?C.aS:C.surface,cursor:"pointer",marginBottom:12,textAlign:"left"}}>
+      <input type="checkbox" checked={ageConfirmed} onChange={e=>setAgeConfirmed(e.target.checked)} style={{width:18,height:18,marginTop:1,accentColor:C.accent,flexShrink:0}}/>
+      <span style={{color:C.text,fontSize:12,lineHeight:1.55}}>I confirm that I am at least <strong>16 years old</strong> and I agree to the <span onClick={e=>{e.preventDefault();setLegal("terms");}} style={{color:C.accent}}>Terms of Service</span> and <span onClick={e=>{e.preventDefault();setLegal("privacy");}} style={{color:C.accent}}>Privacy Policy</span>.</span>
+    </label>
+  );
   const doSocial=async p=>{
+    if(!ageConfirmed){setAuthError("Please confirm that you are at least 16 years old.");return;}
+    rememberAgeConfirmation();
     setAuthError("");
     setLoading(p);
     if(!supabase){
@@ -380,13 +390,15 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   const doEmail=async()=>{
     if(loading)return;
     setAuthError("");
+    if(md==="signup"&&!ageConfirmed){setAuthError("Please confirm that you are at least 16 years old.");return;}
+    if(md==="signup") rememberAgeConfirmation();
     if(!em||!pw){setAuthError("Enter your email and password.");return;}
     if(!supabase){setAuthError("Supabase is not configured yet.");return;}
     setLoading("email");
     try {
       const result=md==="login"
         ?await supabase.auth.signInWithPassword({email:em,password:pw})
-        :await supabase.auth.signUp({email:em,password:pw,options:{emailRedirectTo:`${window.location.origin}${window.location.pathname}${window.location.search}`,data:{full_name:nm||em.split("@")[0]}}});
+        :await supabase.auth.signUp({email:em,password:pw,options:{emailRedirectTo:`${window.location.origin}${window.location.pathname}${window.location.search}`,data:{full_name:nm||em.split("@")[0],age_16_confirmed_at:new Date().toISOString(),terms_version:"2026-12-12"}}});
       if(result.error){setAuthError(result.error.message);return;}
       if(md==="signup"){
         if(result.data.session){
@@ -409,8 +421,8 @@ function AuthScreen({onAuth, initialMode, onBack}) {
     }
   };
   const socialRow=(id,label,icon,bg,col,bc)=>(
-    <button key={id} className="sb" onClick={()=>doSocial(id)} disabled={!!loading}
-      style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"13px 16px",borderRadius:13,border:`1px solid ${bc}`,background:bg,cursor:"pointer",fontFamily:"DM Sans,sans-serif",fontSize:14,fontWeight:500,color:col,opacity:loading&&loading!==id?.5:1,marginBottom:8}}>
+    <button key={id} className="sb" onClick={()=>doSocial(id)} disabled={!!loading||!ageConfirmed}
+      style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"13px 16px",borderRadius:13,border:`1px solid ${bc}`,background:bg,cursor:"pointer",fontFamily:"DM Sans,sans-serif",fontSize:14,fontWeight:500,color:col,opacity:!ageConfirmed?.45:(loading&&loading!==id?.5:1),marginBottom:8}}>
       <span style={{display:"flex",width:20,justifyContent:"center"}}>{icon}</span>
       <span style={{flex:1}}>{label}</span>
       {loading===id&&<Spin color={col}/>}
@@ -428,13 +440,14 @@ function AuthScreen({onAuth, initialMode, onBack}) {
         </div>
         {mode==="social"?(
           <>
+            {ageCheckbox}
             {socialRow("google","Continue with Google",<GIcon/>,"#fff","#1f1f1f","#e0e0e0")}
             <div style={{display:"flex",alignItems:"center",gap:10,margin:"12px 0"}}>
               <div style={{flex:1,height:1,background:C.border}}/><span style={{color:C.muted,fontSize:12}}>or</span><div style={{flex:1,height:1,background:C.border}}/>
             </div>
             <button className="sb" onClick={()=>setMode("email")} style={{width:"100%",padding:"12px",display:"flex",alignItems:"center",justifyContent:"center",gap:8,borderRadius:13,border:`1px solid ${C.border}`,background:C.card,cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13}}>✉️ Email</button>
             {authError&&<div role="status" style={{marginTop:12,color:"#ff9aab",fontSize:12}}>{authError}</div>}
-            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:18,lineHeight:1.7}}>By continuing you agree to our <span onClick={()=>setLegal("terms")} style={{color:C.accent,cursor:"pointer"}}>Terms</span> & <span onClick={()=>setLegal("privacy")} style={{color:C.accent,cursor:"pointer"}}>Privacy Policy</span>. We use your location 📍</div>
+            <div style={{textAlign:"center",color:C.muted,fontSize:11,marginTop:18,lineHeight:1.7}}>ShareMe is for people aged 16 and over. By continuing you agree to our <span onClick={()=>setLegal("terms")} style={{color:C.accent,cursor:"pointer"}}>Terms</span> & <span onClick={()=>setLegal("privacy")} style={{color:C.accent,cursor:"pointer"}}>Privacy Policy</span>. We use your location 📍</div>
           </>
         ):(
           <div style={{animation:"fU .3s ease both"}}>
@@ -450,9 +463,10 @@ function AuthScreen({onAuth, initialMode, onBack}) {
               <Inp type="email" placeholder="Email" value={em} onChange={e=>setEm(e.target.value)}/>
               <Inp type="password" placeholder="Password" value={pw} onChange={e=>setPw(e.target.value)} onKeyDown={e=>e.key==="Enter"&&doEmail()}/>
             </div>
+            {md==="signup"&&ageCheckbox}
             {md==="login"&&<div style={{textAlign:"right",marginBottom:12}}><span style={{color:C.accent,fontSize:12,cursor:"pointer"}}>Forgot password?</span></div>}
             {authError&&<div role="status" style={{marginBottom:12,color:"#ff9aab",fontSize:12}}>{authError}</div>}
-            <Btn onClick={doEmail} disabled={!!loading} style={{width:"100%",padding:12}}>{loading==="email"?(md==="login"?"Signing in…":"Creating account…"):(md==="login"?"Sign In":"Create Account")}</Btn>
+            <Btn onClick={doEmail} disabled={!!loading||(md==="signup"&&!ageConfirmed)} style={{width:"100%",padding:12,opacity:(md==="signup"&&!ageConfirmed)?.45:1}}>{loading==="email"?(md==="login"?"Signing in…":"Creating account…"):(md==="login"?"Sign In":"Create Account")}</Btn>
           </div>
         )}
       </div>
@@ -1925,9 +1939,9 @@ function UpgradeScreen({tier,user,onRefreshTier,launchUntil,isLaunchOffer}) {
 // Terms of Service and Privacy Policy. Wording reflects what the app
 // actually does today; update it whenever behaviour changes.
 const LEGAL = {
-  terms: {title:"Terms of Service", updated:"8 December 2026", sections:[
+  terms: {title:"Terms of Service", updated:"12 December 2026", sections:[
     ["1. What ShareMe is","ShareMe is a location-based sharing app. People share posts, photos, events and offers that others can discover nearby, on a map, or around the world, depending on the subscription tier.\n\nShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com."],
-    ["2. Who can use ShareMe","You must be at least 16 years old to create an account. By creating an account you confirm that you meet this requirement and that the details you provide are accurate."],
+    ["2. Who can use ShareMe","You must be at least 16 years old to create an account. When you sign up, you must tick the confirmation that you are at least 16 and agree to these Terms and the Privacy Policy. We record the date and Terms version of that confirmation. If we learn that an account belongs to someone under 16 or that the confirmation was false, we may close the account."],
     ["3. Your account","You are responsible for keeping your sign-in details safe and for everything done through your account. Tell us straight away if you believe your account has been used without your permission. We may suspend or close accounts that break these terms."],
     ["4. What you share","You are responsible for what you post. You must not share anything illegal, misleading, or harmful, including hate speech, harassment, threats, explicit sexual content involving anyone under 18, spam, scams, or content that infringes someone else's rights.\n\nYou keep ownership of what you post. By posting, you give ShareMe a licence to display it to other users as the app is designed to do, for as long as the post is live."],
     ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin on a tier that allows it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
@@ -1937,7 +1951,7 @@ const LEGAL = {
     ["9. Changes to these terms","We may update these terms when the app or the law changes. We will show the new version in the app and update the date above. Continuing to use ShareMe after a change means you accept the updated terms."],
     ["10. Governing law","These terms are governed by the laws of Greece and the European Union. If you are a consumer, you keep the protection of the mandatory laws of the country where you live."],
   ]},
-  privacy: {title:"Privacy Policy", updated:"8 December 2026", sections:[
+  privacy: {title:"Privacy Policy", updated:"12 December 2026", sections:[
     ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
     ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. When you post, we also store the approximate location where the post was made, so its pin stays in the same place on the map; other users only ever see that pin slightly offset, never your exact position.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
     ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
@@ -1946,7 +1960,7 @@ const LEGAL = {
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time. You can download a copy of your data yourself from your Profile (Download my data).\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
     ["8. Deleting your account","To delete your account and your data, go to your Profile, tap Delete my account and confirm. This permanently removes your account, posts, comments and likes. If that does not work for any reason, email tarekhelayil@hotmail.com from the address you signed up with and ask for deletion. We will confirm once it is done."],
-    ["9. Children","ShareMe is for people aged 16 and over. We do not knowingly collect data from anyone younger. If you believe a child under 16 has created an account, contact us and we will close it."],
+    ["9. Children","ShareMe is for people aged 16 and over. At sign-up we ask you to confirm your age and record the date and Terms version of that confirmation; we do not ask for identity documents. We do not knowingly collect data from anyone younger. If you believe a child under 16 has created an account, contact us and we will close it."],
     ["10. Cookies and local storage","ShareMe uses only what is needed to keep you signed in, stored in your browser or device. We do not use advertising or tracking cookies."],
     ["11. Changes to this policy","We may update this policy when the app or the law changes. We will show the new version in the app and update the date above."],
   ]},
@@ -4163,8 +4177,15 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("username,display_name,name_changes,bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("username,display_name,name_changes,bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen,age_confirmed_at,terms_version").eq("id",id).maybeSingle();
     if(data){
+      try{
+        const pending=JSON.parse(localStorage.getItem("shareme_age_confirmation_pending")||"null");
+        if(pending?.age_confirmed_at&&!data.age_confirmed_at){
+          const {error:ageErr}=await supabase.from("profiles").update({age_confirmed_at:pending.age_confirmed_at,terms_version:pending.terms_version||"2026-12-12"}).eq("id",id);
+          if(!ageErr){data.age_confirmed_at=pending.age_confirmed_at;data.terms_version=pending.terms_version||"2026-12-12";localStorage.removeItem("shareme_age_confirmation_pending");}
+        }else if(data.age_confirmed_at){localStorage.removeItem("shareme_age_confirmation_pending");}
+      }catch{}
       setProfile(data);
       setPrivacySettings({
         defaultZone:data.default_zone||"area",
