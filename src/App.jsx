@@ -68,6 +68,7 @@ const DUR_OPTIONS = [
 
 // Category hard caps (hours) — some categories should never run stale
 const CAT_MAX_DUR = {
+  general: 168,
   travel: 720,     // trips and places stay useful for a month
   family: 168,
   help:   168,
@@ -85,6 +86,7 @@ const CAT_MAX_DUR = {
 
 // Category-suggested default duration (hours)
 const CAT_DEFAULT_DUR = {
+  general: 72,
   travel: 168,
   family: 72,
   help:   72,
@@ -160,6 +162,9 @@ const isPersonal = (post) => !post.isAd;
 const LOC_ZONES = [
   { id:"area",   label:"Area (~500m)", desc:"Pin is blurred to your neighbourhood", icon:"◎", minTier:"free" },
   { id:"exact",  label:"Exact spot",   desc:"Pin drops precisely here",             icon:"📍", minTier:"city" },
+  // Per-post choice (12 Dec 2026): post with no location even when
+  // location sharing is on. No coordinates, no pin, World only.
+  { id:"none",   label:"No location",  desc:"No pin, no distance. Shows in World only", icon:"🚫", minTier:"free" },
 ];
 // Reach (km) of the zones posts could be made with before the rebuild —
 // only a fallback for old posts with no stored reach_km. Exact is 0.5,
@@ -192,6 +197,7 @@ const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.dist!=nul
 // below so old posts still show their original badge in All.
 const CATS = [
   {id:"all",   l:"All",     icon:"◉",  color:C.muted},
+  {id:"general",l:"General", icon:"💬", color:"#9d8cff"},
   {id:"travel",l:"Travel",  icon:"✈️", color:"#38bdf8"},
   {id:"family",l:"Family",  icon:"👨‍👩‍👧", color:"#f472b6"},
   {id:"help",  l:"Help",    icon:"🤝", color:"#2dd4bf"},
@@ -1101,7 +1107,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
         </div>
-        <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global":"Unknown")}</span>
+        <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1168,7 +1174,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   // Automatic moderation: only approved posts are shown, plus your own
   // posts that are still under review (shown with a yellow card outline).
   // Blocked users' posts never show here.
-  const visible=live.filter(p=>inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
+  const visible=live.filter(p=>p.locZone!=="none"&&inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
 
   // No per-user feed cap (12 Dec 2026, Tareq's decision): the old cap
   // of 3 posts per user hid his Spotify post in All while it showed
@@ -1342,7 +1348,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
         </div>
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
-        <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":"Unknown"}</span>
+        <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":post.locZone==="none"?"No location":"Unknown"}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1377,7 +1383,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   // dropped (the modal used to close and the text was lost).
   const burst=canPost(lastPostTime, t.burstMins);
   const [type,setType]=useState("text");
-  const [cat,setCat]=useState("help");
+  const [cat,setCat]=useState("general");
   const [text,setText]=useState("");
   const [link,setLink]=useState("");
   const [linkErr,setLinkErr]=useState("");
@@ -1577,7 +1583,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           )}
         </div>
         {/* Notify nearby people — City Mayor+ only */}
-        {TI[tier]>=TI["city"]&&(
+        {TI[tier]>=TI["city"]&&locZone!=="none"&&(
           <div style={{background:notifyNearby?"rgba(245,200,66,.08)":C.surface,border:`1px solid ${notifyNearby?"rgba(245,200,66,.3)":C.border}`,borderRadius:11,padding:"11px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:12,transition:"all .2s"}}>
             <span style={{fontSize:18,flexShrink:0}}>📡</span>
             <div style={{flex:1}}>
@@ -1638,7 +1644,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       // because the map still filtered by poster reach. Nearby feed
       // stays reach-based, map pins do not. Rejected and expired
       // posts still get no pin.
-      if(post.mod==="rejected"||(post.expiresAt&&post.expiresAt<=Date.now())) return;
+      if(post.mod==="rejected"||post.locZone==="none"||post.lat==null||post.lng==null||(post.expiresAt&&post.expiresAt<=Date.now())) return;
       // Pin sits where the post was made, so it stays put when the viewer
       // moves. Posts with no location anywhere fall back to the viewer's
       // location plus the offset. "Area" posts get the small privacy
@@ -3772,11 +3778,13 @@ export default function App() {
     // Where the post sits: its own coordinates, else where its author was
     // last seen, so the one visibility rule still works for posts made
     // without a location. If neither exists the post has no place.
-    const plat = row.lat ?? prof?.last_lat ?? null;
-    const plng = row.lng ?? prof?.last_lng ?? null;
+    // No-location posts must never fall back to the author's last
+    // seen place, that would leak the location they chose to hide.
+    const plat = row.loc_zone==="none" ? null : (row.lat ?? prof?.last_lat ?? null);
+    const plng = row.loc_zone==="none" ? null : (row.lng ?? prof?.last_lng ?? null);
     return {
       id: row.id, uid: row.user_id, user: uname, av: initials(uname), avatar: prof?.avatar_url || null,
-      type: row.type || "text", cat: row.category || "help",
+      type: row.type || "text", cat: row.category || "general",
       content: row.content, link: row.link || undefined,
       img: row.image_url || undefined, tags: row.tags || [],
       isAd: !!row.is_ad, durH: row.duration_hours ?? 24,
@@ -4075,15 +4083,16 @@ export default function App() {
     } else if(p.img){ imageUrl = p.img; }
     // Weather snapshot at posting time, never blocks the post: if the
     // fetch fails or there is no location, the post saves without it.
-    const weather = loc ? await fetchWeather(loc.lat,loc.lng) : null;
+    const noLocation = p.locZone==="none";
+    const weather = (!noLocation&&loc) ? await fetchWeather(loc.lat,loc.lng) : null;
     let dbId = Date.now();
     if(supabase && user?.id){
       const {data, error} = await supabase.from("posts").insert({
-        user_id: user.id, type: p.type || "text", category: p.cat || "help",
+        user_id: user.id, type: p.type || "text", category: p.cat || "general",
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
         reach_km: reachKm === Infinity ? 20000 : reachKm,
-        lat: loc?.lat ?? null, lng: loc?.lng ?? null,
+        lat: noLocation?null:(loc?.lat ?? null), lng: noLocation?null:(loc?.lng ?? null),
         weather_temp: weather?.temp ?? null, weather_code: weather?.code ?? null, weather_is_day: weather?.isDay ?? null,
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
@@ -4092,14 +4101,14 @@ export default function App() {
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: loc ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:noLocation?null:(loc?.lat??null),lng:noLocation?null:(loc?.lng??null),dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: (!noLocation&&loc) ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
     // Automatic content check (server-side, Sightengine): the post starts
     // hidden (pending) and only goes live when the check clears it.
     if(savedInDb){
       try{
         const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{post_id:dbId}});
         const decision=mod?.decision;
-        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby) notifyNearbyUsers({postId:dbId,lat:loc?.lat??null,lng:loc?.lng??null,cat:p.cat,content:p.content}); }
+        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby&&!noLocation) notifyNearbyUsers({postId:dbId,lat:loc?.lat??null,lng:loc?.lng??null,cat:p.cat,content:p.content}); }
         else if(decision==="rejected"){
           setPosts(ps=>ps.filter(x=>x.id!==dbId));
           await supabase.from("posts").delete().eq("id",dbId);
