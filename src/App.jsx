@@ -1259,7 +1259,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         <div style={{flex:1,minWidth:0}}>
           <div onClick={e=>{e.stopPropagation();onViewProfile&&onViewProfile({user:post.user,av:post.av,tier:"free",dist:post.dist,status:false,bio:"",verified:false});}}
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
-          <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
+          <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
         <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
         <WeatherBadge post={post}/>
@@ -1469,7 +1469,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
         <Av av={post.av} avatar={post.avatar} style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}/>
         <div style={{flex:1,minWidth:0}}>
           <div style={{fontSize:13,fontWeight:600}}>@{post.user}</div>
-          <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
+          <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
         <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":post.locZone==="none"?"No location":"Unknown"}</span>
