@@ -190,7 +190,8 @@ const distBand = km => {
 // A DM is really active only when the other person has Free to Chat on,
 // the distance is known, and they are within the viewer's tier radius.
 // Unknown distance (null) can never read as in range.
-const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.dist!=null&&person.dist<=viewerRadius;
+const isOnlineRecent=lastSeen=>!!lastSeen&&Date.now()-Date.parse(lastSeen)<=5*60*1000;
+const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.online===true&&person?.dist!=null&&person.dist<=viewerRadius;
 
 // ─── CATEGORIES ──────────────────────────────────────────────
 // Categories (12 Dec 2026, Tareq's set): General, Travel, Family,
@@ -3152,10 +3153,10 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                     </div>
                     <div style={{fontSize:12,color:c.unread>0?C.text:C.muted,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{last?.mine?"You: ":""}{last?.text}</div>
                     <div style={{fontSize:10,marginTop:3,color:state==="active"?C.green:state==="grace"?C.gold:state==="history"?C.muted:C.muted}}>
-                      {state==="active"&&"● In range · active"}
+                      {state==="active"&&"● Active now · in range"}
                       {state==="grace"&&"⏳ Grace period · replying soon"}
                       {state==="history"&&"📖 Read-only history · meet again to continue"}
-                      {state==="inactive"&&"⚫ Out of range"}
+                      {state==="inactive"&&(c.with.online?"⚫ Out of range":"⚫ Not active recently")}
                     </div>
                   </div>
                 </div>
@@ -3372,16 +3373,16 @@ function ChatScreen({convo,onBack,onSend,myStatus,tier}) {
       {/* Header */}
       <div style={{padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:11,background:C.bg,flexShrink:0}}>
         <button onClick={onBack} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:20,padding:"0 4px"}}>←</button>
-        <div style={{position:"relative",flexShrink:0}}>
+        <button onClick={()=>onViewProfile&&onViewProfile(person)} aria-label={"View @"+person.user+" profile"} style={{position:"relative",flexShrink:0,background:"none",border:"none",padding:0,cursor:"pointer"}}>
           <Av av={person.av} avatar={person.avatar} style={{width:38,height:38,borderRadius:11,background:`linear-gradient(135deg,${isHistory?C.muted:person.status?C.green:C.muted},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700}}/>
           <div style={{position:"absolute",bottom:-2,right:-2,width:10,height:10,borderRadius:"50%",background:isHistory?C.muted:canSend?C.green:C.muted,border:`2px solid ${C.bg}`}}/>
-        </div>
-        <div style={{flex:1}}>
+        </button>
+        <button onClick={()=>onViewProfile&&onViewProfile(person)} style={{flex:1,background:"none",border:"none",padding:0,cursor:"pointer",color:C.text,textAlign:"left",fontFamily:"DM Sans,sans-serif"}}>
           <div style={{fontWeight:600,fontSize:14,fontFamily:"Syne,sans-serif"}}>@{person.user}</div>
           <div style={{fontSize:11,color:isHistory?C.muted:canSend?C.green:C.gold}}>
             {isHistory?"📖 Read-only history":inGrace?"⏳ Grace period active":canSend?(()=>{const b=distBand(person.dist);return `● ${b.label}`;})():"Out of range"}
           </div>
-        </div>
+        </button>
         {!isHistory&&(()=>{const b=distBand(person.dist);return(
           <div style={{background:`${b.color}18`,border:`1px solid ${b.color}33`,borderRadius:8,padding:"5px 10px",textAlign:"center",flexShrink:0}}>
             <div style={{fontSize:10,color:b.color,fontWeight:700,whiteSpace:"nowrap"}}>{b.label}</div>
@@ -3405,7 +3406,7 @@ function ChatScreen({convo,onBack,onSend,myStatus,tier}) {
         <div style={{background:"rgba(104,104,160,.06)",borderBottom:`1px solid ${C.border}`,padding:"8px 14px",display:"flex",gap:8,alignItems:"center",flexShrink:0}}>
           <span>🔒</span>
           <span style={{fontSize:12,color:C.muted}}>
-            {!myStatus?"Turn on Free to Chat to reply":!person.status?"@"+person.user+" has their status off":person.dist==null?"Distance unknown · turn location on to check range":"Out of range · get back in range together to continue"}
+            {!myStatus?"Turn on Free to Chat to reply":!person.status?"@"+person.user+" has their status off":!person.online?"@"+person.user+" is not active recently":person.dist==null?"Distance unknown · turn location on to check range":"Out of range · get back in range together to continue"}
           </span>
         </div>
       )}
@@ -4108,6 +4109,14 @@ export default function App() {
       .then(({error})=>{ if(error) console.error("publish location",error); });
   },[loc,locIsLastKnown,user?.id]);
   useEffect(()=>{
+    if(!supabase||!user?.id) return;
+    const beat=()=>{ if(document.visibilityState==="visible") supabase.from("profiles").update({last_seen:new Date().toISOString()}).eq("id",user.id).then(({error})=>{if(error)console.error("presence heartbeat",error);}); };
+    beat();
+    const iv=setInterval(beat,60000);
+    document.addEventListener("visibilitychange",beat);
+    return ()=>{clearInterval(iv);document.removeEventListener("visibilitychange",beat);};
+  },[user?.id]);
+  useEffect(()=>{
     if(!authed||!supabase||!user?.id||!loc||locIsLastKnown||!myStatus){ setNearby([]); return; } // nearby people need a fresh location, not the last known place
     let cancelled=false;
     (async()=>{
@@ -4120,9 +4129,9 @@ export default function App() {
       if(error||cancelled){ if(error) console.error("load nearby",error); return; }
       const list=(data||[]).map(r=>{
         const name=r.username||r.display_name||"user";
-        return {id:r.id,user:name,av:name.slice(0,2).toUpperCase(),avatar:r.avatar_url||null,bio:r.bio||"",status:true,dist:r.dist_km||0};
+        return {id:r.id,user:name,av:name.slice(0,2).toUpperCase(),avatar:r.avatar_url||null,bio:r.bio||"",status:true,online:isOnlineRecent(r.last_seen),lastSeen:r.last_seen||null,dist:r.dist_km||0};
       });
-      if(!cancelled) setNearby(list);
+      if(!cancelled) setNearby(list.filter(person=>person.online));
     })();
     return ()=>{cancelled=true;};
   },[authed,loc,myStatus,tier]);
@@ -4512,7 +4521,7 @@ export default function App() {
     (data||[]).forEach(m=>{ const other=m.sender_id===user.id?m.receiver_id:m.sender_id; (byOther[other]=byOther[other]||[]).push(m); });
     const otherIds=Object.keys(byOther);
     if(!otherIds.length){ setConvos([]); return; }
-    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng,avatar_url").in("id",otherIds);
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng,last_seen,avatar_url").in("id",otherIds);
     const byId=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
     // Per-chat read times from the database, so unread survives a reload.
     // No row for a chat means it was never opened: every incoming message counts.
@@ -4528,7 +4537,7 @@ export default function App() {
       if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
-      const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,dist};
+      const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,online:isOnlineRecent(pr?.last_seen),lastSeen:pr?.last_seen||null,dist};
       return {id:"c-"+oid,with:withPerson,msgs,unread:unreadCount,graceUntil:null,active:dmIsActive(withPerson,gT(tier).r)};
     });
     setConvos(list);
@@ -4911,7 +4920,7 @@ export default function App() {
         <div style={{flex:1,overflowY:tab==="map"||showThread?"hidden":"auto"}}>
           {/* Active thread screens */}
           {showThread&&activeChat.type==="dm"&&(
-            <ChatScreen convo={convos.find(c=>c.id===activeChat.data.id)||activeChat.data} onBack={()=>setActiveChat(null)} onSend={sendMsg} myStatus={myStatus} tier={tier}/>
+            <ChatScreen convo={convos.find(c=>c.id===activeChat.data.id)||activeChat.data} onBack={()=>setActiveChat(null)} onSend={sendMsg} myStatus={myStatus} tier={tier} onViewProfile={viewProfile}/>
           )}
           {showThread&&activeChat.type==="group"&&(
             <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>leaveGroup(activeChat.data)} onSend={sendGroupMsg}/>
