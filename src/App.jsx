@@ -73,6 +73,7 @@ const CAT_MAX_DUR = {
   family: 168,
   help:   168,
   music:  168,     // shows/tours can run a week
+  movies: 168,     // film and cinema posts can run a week
   food:   24,      // specials expire end of day, always
   jobs:   720,     // job listings need a month
   events: 168,
@@ -91,6 +92,7 @@ const CAT_DEFAULT_DUR = {
   family: 72,
   help:   72,
   music:  72,
+  movies: 72,
   food:   24,
   jobs:   168,
   events: 72,
@@ -191,8 +193,8 @@ const distBand = km => {
 const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.dist!=null&&person.dist<=viewerRadius;
 
 // ─── CATEGORIES ──────────────────────────────────────────────
-// Categories (12 Dec 2026, Tareq's set): Travel, Family, Help, Music,
-// Food, Jobs, Events. Community, Retail, Sports, Promos and Social
+// Categories (12 Dec 2026, Tareq's set): General, Travel, Family,
+// Help, Music, Movies & Cinema, Food, Jobs, Events. Community, Retail, Sports, Promos and Social
 // were removed from the filter and composer, legacy definitions stay
 // below so old posts still show their original badge in All.
 const CATS = [
@@ -202,6 +204,7 @@ const CATS = [
   {id:"family",l:"Family",  icon:"👨‍👩‍👧", color:"#f472b6"},
   {id:"help",  l:"Help",    icon:"🤝", color:"#2dd4bf"},
   {id:"music", l:"Music",   icon:"🎵", color:"#7b2fff"},
+  {id:"movies",l:"Movies & Cinema", icon:"🎬", color:"#e50914"},
   {id:"food",  l:"Food",    icon:"🍽️", color:"#ff8c42"},
   {id:"jobs",  l:"Jobs",    icon:"💼", color:"#4d9fff"},
   {id:"events",l:"Events",  icon:"🎉", color:"#ff4d6d"},
