@@ -2123,7 +2123,10 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             <div style={{marginTop:8}}><TBadge id={tier} lg/></div>
             {isLaunchOffer&&<div style={{marginTop:8,fontSize:12,color:C.green,lineHeight:1.5}}>🎉 Local free until {fmtLaunchDate(launchUntil)} · Launch offer</div>}
           </div>
-          <button onClick={()=>{editing?saveProfile():setEditing(true);}} disabled={savingProfile} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>{editing?(savingProfile?"Saving…":"Save"):"Edit"}</button>
+          <div style={{display:"flex",gap:6,flexShrink:0}}>
+            {editing&&<button onClick={()=>{setNickname(profile?.username||"");setBio(profile?.bio||"");setWebsite(profile?.website||"");setInstagram(profile?.instagram||"");setTwitter(profile?.twitter||"");setFacebook(profile?.facebook||"");setProfileError(null);setEditing(false);}} disabled={savingProfile} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>Cancel</button>}
+            <button onClick={()=>{editing?saveProfile():setEditing(true);}} disabled={savingProfile} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>{editing?(savingProfile?"Saving…":"Save"):"Edit"}</button>
+          </div>
         </div>
         {editing?(
           <div style={{display:"flex",flexDirection:"column",gap:9}}>
