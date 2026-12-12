@@ -643,6 +643,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
             <span style={{fontSize:12,color:C.muted}}>👁 {p.views}</span>
             <span onClick={()=>onShowLikers&&onShowLikers(p)} style={{fontSize:12,color:C.muted,cursor:"pointer"}}>❤️ {p.likes}</span>
             <span style={{fontSize:12,color:C.muted}}>💬 {p.comments?.length||0}</span>
+            <WeatherBadge post={p}/>
             {(()=>{
               const exp=p.expiresAt?fmtExpiry(p.expiresAt):null;
               if(!exp) return <span style={{fontSize:12,color:C.teal}}>♾️ Permanent</span>;
@@ -941,6 +942,62 @@ function PostLink({link}){
   </>);
 }
 
+// ─── WEATHER BADGE ────────────────────────────────────────────
+// Weather where the post was made (12 Dec 2026): a tiny icon and
+// temperature next to the distance. New posts save a snapshot at
+// posting time, old posts fall back to current weather there.
+// Open-Meteo is free with no key, cached by area and hour so a feed
+// full of Athens posts makes one request, not twenty. Area level
+// only, exact position is never shown. Failure means no badge.
+const weatherCache=new Map();
+function weatherIcon(code,isDay){
+  if(code===0) return isDay===false?"🌙":"☀️";
+  if(code===1) return isDay===false?"🌙":"🌤️";
+  if(code===2) return "⛅";
+  if(code===3) return "☁️";
+  if(code===45||code===48) return "🌫️";
+  if([51,53,55,56,57].includes(code)) return "🌦️";
+  if([61,63,65,66,67,80,81,82].includes(code)) return "🌧️";
+  if([71,73,75,77,85,86].includes(code)) return "❄️";
+  if([95,96,99].includes(code)) return "⛈️";
+  return "🌡️";
+}
+async function fetchWeather(lat,lng){
+  if(lat==null||lng==null) return null;
+  const key=Math.round(lat*10)/10+","+Math.round(lng*10)/10+","+new Date().toISOString().slice(0,13);
+  if(weatherCache.has(key)) return weatherCache.get(key);
+  const promise=(async()=>{
+    try{
+      const ctrl=new AbortController();
+      const timer=setTimeout(()=>ctrl.abort(),4000);
+      const res=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+lat+"&longitude="+lng+"&current=temperature_2m,weather_code,is_day",{signal:ctrl.signal});
+      clearTimeout(timer);
+      if(!res.ok) return null;
+      const data=await res.json();
+      const cur=data?.current;
+      if(!cur||typeof cur.temperature_2m!=="number") return null;
+      return {temp:Math.round(cur.temperature_2m),code:cur.weather_code,isDay:cur.is_day!==0};
+    }catch(e){ return null; }
+  })();
+  weatherCache.set(key,promise);
+  return promise;
+}
+function WeatherBadge({post}){
+  const snapshot=(post.weatherTemp!=null&&post.weatherCode!=null)
+    ? {temp:Math.round(post.weatherTemp),code:post.weatherCode,isDay:post.weatherIsDay!==false}
+    : null;
+  const [live,setLive]=useState(null);
+  useEffect(()=>{
+    if(snapshot||post.lat==null||post.lng==null) return;
+    let cancelled=false;
+    fetchWeather(post.lat,post.lng).then(w=>{ if(!cancelled&&w) setLive(w); });
+    return ()=>{cancelled=true;};
+  },[post.lat,post.lng]);
+  const w=snapshot||live;
+  if(!w) return null;
+  return <span title={snapshot?"Weather when this was posted":"Weather there now"} style={{background:"rgba(96,165,250,.12)",color:C.blue,border:"1px solid rgba(96,165,250,.3)",borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>{weatherIcon(w.code,w.isDay)} {w.temp}°</span>;
+}
+
 // ─── POST CARD ────────────────────────────────────────────────
 function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,onShowLikers}) {
   const [liked,setLiked]=useState(post.likedByMe||false);
@@ -960,6 +1017,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
         </div>
         <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global":"Unknown")}</span>
+        <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
@@ -1027,30 +1085,28 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
     return (p.tags||[]).some(t=>(t||"").toLowerCase().replace(/^#/,"").includes(searchQ));
   };
 
+  // Chronological feed (12 Dec 2026, Tareq's decision): newest first,
+  // in Nearby and World. Nearby used to sort by distance and World
+  // used to shuffle, which made the feed look scattered. Distance is
+  // still shown on every post, it just no longer decides the order.
+  const byNewest=(a,b)=>(b.createdAt||0)-(a.createdAt||0);
   const nearbyFiltered = applyUserCap(
     visible.filter(p=>{
       if(cat!=="all"&&p.cat!==cat) return false;
       if(!matchesSearch(p)) return false;
       return true;
-    }).sort((a,b)=>a.dist-b.dist)
+    }).sort(byNewest)
   );
 
   // ── World feed logic ───────────────────────────────────────
   // The World tab shows only posts with global reach (World-tier
-  // posts). Same moderation and per-user rules as Nearby. The order is
-  // kept in state (a list of ids) so likes and approvals do not
-  // reshuffle the feed under the user; it rebuilds only when the
-  // visible set changes, or when Refresh is tapped.
+  // posts), newest first like Nearby. No shuffle any more.
   const worldLive = live.filter(p=>postReach(p)>=20000&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
-  const [worldOrder,setWorldOrder]=useState([]);
-  const worldKey = worldLive.map(p=>p.id).join(",");
-  useEffect(()=>{ setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id)); },[worldKey]);
-  const worldFiltered = applyUserCap(worldOrder.map(id=>worldLive.find(p=>p.id===id)).filter(Boolean).filter(p=>{
+  const worldFiltered = applyUserCap(worldLive.filter(p=>{
     if(cat!=="all"&&p.cat!==cat) return false;
     if(!matchesSearch(p)) return false;
     return true;
-  }));
-  const reshuffleWorld=()=>setWorldOrder(worldFeedShuffle(worldLive).map(p=>p.id));
+  }).sort(byNewest));
 
   const burst=canPost(lastPostTime, t.burstMins);
 
@@ -1136,8 +1192,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
         <>
           {/* World feed header */}
           <div style={{margin:"0 13px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-            <span style={{color:C.muted,fontSize:12}}><span style={{color:C.teal,fontWeight:600}}>🌍 Global stream</span> · weighted by engagement</span>
-            <button onClick={reshuffleWorld} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"3px 10px",cursor:"pointer",color:C.muted,fontSize:11,display:"flex",alignItems:"center",gap:5}}>↺ Refresh</button>
+            <span style={{color:C.muted,fontSize:12}}><span style={{color:C.teal,fontWeight:600}}>🌍 Global stream</span> · newest first</span>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {worldFiltered.map(p=>(
@@ -1168,6 +1223,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
         </div>
         {/* Country instead of distance — real posts have no country yet, so show nothing there */}
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
+        <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
@@ -3559,6 +3615,7 @@ export default function App() {
       lat: plat, lng: plng,
       locZone: row.loc_zone || "area", // pin precision only now (area/exact); old zones still resolve
       reachKm: row.reach_km ?? zoneKm(row.loc_zone || "area"), // how far this post travels (stored at creation)
+      weatherTemp: row.weather_temp ?? null, weatherCode: row.weather_code ?? null, weatherIsDay: row.weather_is_day ?? null, // snapshot at posting time, null on old posts
       dist: (plat!=null&&plng!=null&&loc) ? Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,plat,plng)*10)/10) : null, // no stored location (or no viewer location): show unknown, never a fake 0.1 km
       time: timeAgo(row.created_at),
       likes: (likesByPost[row.id] || []).length,
@@ -3825,6 +3882,9 @@ export default function App() {
         else imageUrl = supabase.storage.from("post-images").getPublicUrl(path).data.publicUrl;
       }catch(e){ console.error("photo upload", e); }
     } else if(p.img){ imageUrl = p.img; }
+    // Weather snapshot at posting time, never blocks the post: if the
+    // fetch fails or there is no location, the post saves without it.
+    const weather = loc ? await fetchWeather(loc.lat,loc.lng) : null;
     let dbId = Date.now();
     if(supabase && user?.id){
       const {data, error} = await supabase.from("posts").insert({
@@ -3833,6 +3893,7 @@ export default function App() {
         tags: p.tags || [], loc_zone: p.locZone || "area",
         reach_km: reachKm === Infinity ? 20000 : reachKm,
         lat: loc?.lat ?? null, lng: loc?.lng ?? null,
+        weather_temp: weather?.temp ?? null, weather_code: weather?.code ?? null, weather_is_day: weather?.isDay ?? null,
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
       }).select("id").single();
@@ -3840,7 +3901,7 @@ export default function App() {
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: loc ? 0 : null,reachKm,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:loc?.lat??null,lng:loc?.lng??null,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: loc ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
     // Automatic content check (server-side, Sightengine): the post starts
     // hidden (pending) and only goes live when the check clears it.
     if(savedInDb){
