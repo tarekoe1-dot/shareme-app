@@ -1022,12 +1022,12 @@ function PostLink({link}){
     return ()=>{cancelled=true;};
   },[link]);
   useEffect(()=>{
-    if(!isGeneric||!supabase||linkPreviewCache.has(link)) return;
+    if(!isGeneric||!supabase||linkPreviewCache.get(link)) return;
     let cancelled=false;
     supabase.functions.invoke("moderate-post",{body:{preview_url:link}})
       .then(({data})=>{
         const p=data?.preview||null;
-        linkPreviewCache.set(link,p);
+        if(p) linkPreviewCache.set(link,p);
         if(!cancelled&&p) setPreview(p);
       })
       .catch(e=>console.error("link preview",e));
@@ -1054,8 +1054,8 @@ function PostLink({link}){
     const cleanTitle=(preview?.title||"Netflix").replace(/^Watch\s+/i,"").replace(/\s*\|\s*Netflix.*$/i,"").trim()||"Netflix";
     return (
       <button onClick={e=>{e.stopPropagation();window.open(link,"_blank","noopener,noreferrer");}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:"#141414",border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
-        {preview?.image
-          ? <img src={preview.image} alt={cleanTitle} loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:220,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>
+        {(preview?.image_data||preview?.image)
+          ? <img src={preview.image_data||preview.image} alt={cleanTitle} loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:220,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>
           : <span style={{display:"flex",alignItems:"center",justifyContent:"center",height:150,background:"linear-gradient(135deg,#1a0505,#141414)",color:"#e50914",fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:64}}>N</span>}
         <span style={{display:"block",padding:"10px 12px 12px"}}>
           <span style={{display:"flex",alignItems:"center",gap:8}}>
@@ -1132,9 +1132,9 @@ function PostLink({link}){
   const host=url.hostname;
   const short=isShortLink(link);
   return (<>
-    {preview&&(preview.title||preview.image||preview.description)
+    {preview&&(preview.title||preview.image||preview.image_data||preview.description)
       ? <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
-          {preview.image&&<img src={preview.image} alt="" loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:180,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>}
+          {(preview.image_data||preview.image)&&<img src={preview.image_data||preview.image} alt="" loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:180,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>}
           <span style={{display:"block",padding:"9px 11px"}}>
             {preview.title&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:13,fontWeight:700,lineHeight:1.4}}>{preview.title}</span>}
             {preview.description&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:12,color:C.muted,lineHeight:1.5,marginTop:3}}>{preview.description}</span>}
