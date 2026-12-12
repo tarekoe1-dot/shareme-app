@@ -764,14 +764,83 @@ function isShortLink(raw){
   return u?SHORT_HOSTS.has(u.hostname.replace(/^www\./,"").toLowerCase()):false;
 }
 
-// Renders a post link: a YouTube URL becomes an embedded player, any
-// other http(s) link becomes a row showing its real hostname. Tapping a
-// non-YouTube link asks first, so a misleading link never opens by
-// accident. Owns its own confirmation state, so the feed cards, the
-// detail view and the public preview all share the same behaviour.
+// Google Maps links (12 Dec 2026): a Maps link becomes a map preview
+// with a pin on the exact place and the store name, like YouTube links
+// become a player. A full place link already contains the name and
+// coordinates, so the app reads them itself. A short share link
+// (maps.app.goo.gl) hides the place behind a redirect the browser
+// cannot follow, so the app asks the moderate-post function to resolve
+// it once (resolve_url) and then parses the final Maps URL the same way.
+const MAPS_HOSTS=new Set(["google.com","www.google.com","maps.google.com","google.gr","www.google.gr","maps.google.gr"]);
+const MAPS_SHORT_HOSTS=new Set(["maps.app.goo.gl","goo.gl","g.co"]);
+function googleMapsPlace(raw){
+  const u=safeHttpUrl(raw);
+  if(!u) return null;
+  const host=u.hostname.toLowerCase();
+  if(MAPS_SHORT_HOSTS.has(host)) return {short:true,name:null,lat:null,lng:null,query:null};
+  if(!MAPS_HOSTS.has(host)) return null;
+  if(host!=="maps.google.com"&&host!=="maps.google.gr"&&!u.pathname.startsWith("/maps")) return null;
+  const seg=u.pathname.split("/").filter(Boolean).map(s=>{try{return decodeURIComponent(s.replace(/\+/g," "));}catch(e){return s;}});
+  let name=null,lat=null,lng=null,query=null;
+  // Exact place coordinates hide in the data segment as !3d<lat>!4d<lng>,
+  // which is more precise than the @ viewport centre.
+  const dataMatch=String(raw).match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if(dataMatch){ lat=parseFloat(dataMatch[1]); lng=parseFloat(dataMatch[2]); }
+  const atMatch=u.pathname.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if(atMatch&&lat===null){ lat=parseFloat(atMatch[1]); lng=parseFloat(atMatch[2]); }
+  const placeIdx=seg.indexOf("place");
+  if(placeIdx>=0&&seg[placeIdx+1]&&!seg[placeIdx+1].startsWith("@")) name=seg[placeIdx+1];
+  const searchIdx=seg.indexOf("search");
+  if(!name&&searchIdx>=0&&seg[searchIdx+1]&&!seg[searchIdx+1].startsWith("@")) name=seg[searchIdx+1];
+  const q=u.searchParams.get("q")||u.searchParams.get("query")||u.searchParams.get("destination");
+  if(q){
+    const qm=q.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);
+    if(qm){ if(lat===null){ lat=parseFloat(qm[1]); lng=parseFloat(qm[2]); } }
+    else if(!name) name=q;
+  }
+  const ll=u.searchParams.get("ll");
+  if(ll&&lat===null){ const lm=ll.match(/(-?\d+\.\d+),(-?\d+\.\d+)/); if(lm){ lat=parseFloat(lm[1]); lng=parseFloat(lm[2]); } }
+  if(lat!==null&&(lat<-90||lat>90||lng<-180||lng>180)){ lat=null; lng=null; }
+  if(lat!==null) query=lat+","+lng;
+  else if(name) query=name;
+  if(!query&&!name) return null;
+  return {short:false,name,lat,lng,query};
+}
+
+// Renders a post link: a YouTube URL becomes an embedded player, a
+// Google Maps URL becomes a map preview, any other http(s) link becomes
+// a row showing its real hostname. Tapping a non-YouTube, non-Maps link
+// asks first, so a misleading link never opens by accident. Owns its own
+// confirmation state, so the feed cards, the detail view and the public
+// preview all share the same behaviour.
 function PostLink({link}){
   const [confirm,setConfirm]=useState(false);
+  const [resolved,setResolved]=useState(null);
+  const maps=googleMapsPlace(link);
+  useEffect(()=>{
+    if(!maps?.short||!supabase) return;
+    let cancelled=false;
+    supabase.functions.invoke("moderate-post",{body:{resolve_url:link}})
+      .then(({data})=>{ if(!cancelled&&data?.final_url) setResolved(googleMapsPlace(data.final_url)); })
+      .catch(e=>console.error("resolve maps link",e));
+    return ()=>{cancelled=true;};
+  },[link]);
   if(!link) return null;
+  const place=maps?.short?resolved:maps;
+  if(maps&&(place?.query||maps.short)){
+    const label=place?.name||"Google Maps place";
+    return (
+      <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:C.surface}}>
+        <button onClick={e=>{e.stopPropagation();window.open(link,"_blank","noopener,noreferrer");}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+          <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>📍 {label}</span>
+          <span style={{color:C.accent,fontSize:11,fontWeight:700,flexShrink:0}}>Open in Maps ↗</span>
+        </button>
+        {place?.query
+          ? <iframe src={"https://maps.google.com/maps?q="+encodeURIComponent(place.query)+"&z=16&output=embed"} title={"Map: "+label} loading="lazy" style={{display:"block",width:"100%",height:190,border:"none"}}/>
+          : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading map…</div>}
+      </div>
+    );
+  }
   const yt=youTubeId(link);
   if(yt) return (
     <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#000"}}>
@@ -969,9 +1038,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
             <span style={{color:C.muted,fontSize:12}}>
               <span style={{color:C.green,fontWeight:600}}>{loading?"Loading…":nearbyFiltered.length+" posts"}</span>
             </span>
-            <div style={{display:"flex",gap:10}}>
-              {expiredPosts.length>0&&<span style={{color:C.muted,fontSize:11}}>⏹ {expiredPosts.length} expired</span>}
-            </div>
+            <div style={{display:"flex",gap:10}}></div>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {loading&&nearbyFiltered.length===0&&(
@@ -989,11 +1056,9 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
               </div>
             )}
             {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers}/>)}
-            {/* Expired posts dimmed */}
-            {expiredPosts.length>0&&cat==="all"&&!search&&<>
-              <div style={{display:"flex",alignItems:"center",gap:8,margin:"4px 0"}}><div style={{flex:1,height:1,background:C.border}}/><span style={{color:C.muted,fontSize:10,whiteSpace:"nowrap"}}>expired</span><div style={{flex:1,height:1,background:C.border}}/></div>
-              {expiredPosts.map(p=><div key={p.id} style={{opacity:.4,pointerEvents:"none"}}><PostCard post={p} onOpen={()=>{}} onLike={()=>{}} tier={tier}/></div>)}
-            </>}
+            {/* Expired posts leave the feed for everyone. The author
+                keeps them forever in their profile history, so they
+                are not shown dimmed and unclickable here any more. */}
           </div>
         </>
       )}
@@ -1175,7 +1240,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
         {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
-        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>YouTube links play inside ShareMe, other links ask before opening.</div>}
+        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>YouTube links play inside ShareMe, Google Maps links show a map preview, other links ask before opening.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
@@ -1621,11 +1686,17 @@ function LegalScreen({doc,onBack}) {
   );
 }
 
-function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState,launchUntil,isLaunchOffer,onSignOut}) {
+function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],history,onOpenPost,profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState,launchUntil,isLaunchOffer,onSignOut}) {
   // Real stats, computed from the user's own posts — matched by user id,
   // not by display name (names have spaces and capitals; ids do not lie).
-  const myPosts = posts.filter(p=>p.uid===user?.id);
-  const activePosts = myPosts.filter(p=>!p.expiresAt || p.expiresAt > Date.now());
+  // History is every post ever made, including expired ones: a post
+  // expires from the public feed, never from its author's profile.
+  // Every counter below is tappable and lists what it counts.
+  const myPosts = (history?.posts?.length ? history.posts : posts.filter(p=>p.uid===user?.id));
+  const myComments = history?.comments || [];
+  const likesReceived = history?.likesReceived || [];
+  const activePosts = myPosts.filter(p=>(!p.expiresAt || p.expiresAt > Date.now()) && p.mod!=="rejected");
+  const [showList,setShowList]=useState(null); // posts | likes | comments | views | reach | active
   const statPosts = myPosts.length;
   const statLikes = myPosts.reduce((a,p)=>a+(p.likes||0),0);
   const statComments = myPosts.reduce((a,p)=>a+((p.comments||[]).length||0),0);
@@ -1721,6 +1792,58 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   };
   const pi={google:"🔵",twitter:"✖",email:"✉️"};
   const pl={google:"Google",twitter:"X",email:"Email"};
+  // Tappable counters: each list shows exactly what its counter counts.
+  const postStatus=p=>p.mod==="rejected"?"Removed":p.mod==="pending"?"Under review":(p.expiresAt&&p.expiresAt<=Date.now())?"Expired":"Active";
+  const postSnippet=p=>(p?.content||p?.link||(p?.img?"Photo post":"Post")).slice(0,90);
+  const openHistoryPost=p=>{ if(p&&onOpenPost) onOpenPost(p); };
+  const renderPostRow=(p,extra)=>(
+    <button key={p.id} onClick={()=>openHistoryPost(p)} style={{display:"flex",gap:10,width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 12px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
+      {p.img&&<img src={p.img} alt="" style={{width:42,height:42,borderRadius:9,objectFit:"cover",flexShrink:0}}/>}
+      <span style={{flex:1,minWidth:0}}>
+        <span style={{display:"block",fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{postSnippet(p)}</span>
+        <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>{p.time} · {postStatus(p)} · ❤️ {p.likes||0} · 💬 {p.comments?.length||0} · 👁 {p.views||0}{extra?" · "+extra:""}</span>
+      </span>
+      <span style={{color:C.muted,flexShrink:0}}>›</span>
+    </button>
+  );
+  const emptyList=msg=><div style={{fontSize:12,color:C.muted,padding:"10px 2px"}}>{msg}</div>;
+  const renderCounterList=()=>{
+    if(!showList) return null;
+    if(showList==="reach") return (
+      <div style={{fontSize:13,color:C.muted,lineHeight:1.6,padding:"4px 2px"}}>
+        Your posts travel up to <b style={{color:C.text}}>{t.r===Infinity?"everywhere in the world":t.r+" km"}</b> from where you post them, on your {t.name||tier} plan. A post travels as far as its poster paid for.
+        <button onClick={()=>onTab("upgrade")} style={{display:"block",marginTop:10,background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>See plans ›</button>
+      </div>
+    );
+    if(showList==="comments") return (
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        <div style={{fontSize:11,color:C.muted,fontWeight:700}}>COMMENTS YOU MADE ({myComments.length})</div>
+        {myComments.length===0?emptyList("You have not commented yet."):myComments.map(c=>(
+          <button key={c.id} onClick={()=>c.post&&openHistoryPost(c.post)} style={{display:"block",width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 12px",cursor:c.post?"pointer":"default",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
+            <span style={{display:"block",fontSize:13}}>{c.text}</span>
+            <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>{c.time} · on {c.post?postSnippet(c.post):"a post that has expired"}</span>
+          </button>
+        ))}
+        <div style={{fontSize:11,color:C.muted,fontWeight:700,marginTop:6}}>COMMENTS ON YOUR POSTS ({statComments})</div>
+        {statComments===0?emptyList("No comments on your posts yet."):myPosts.flatMap(p=>(p.comments||[]).map(c=>(
+          <button key={p.id+"-"+c.id} onClick={()=>openHistoryPost(p)} style={{display:"block",width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 12px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
+            <span style={{display:"block",fontSize:13}}><b>@{c.user}</b> {c.text}</span>
+            <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>{c.time} · on {postSnippet(p)}</span>
+          </button>
+        )))}
+      </div>
+    );
+    const list = showList==="active" ? activePosts
+      : showList==="likes" ? [...myPosts].sort((a,b)=>(b.likes||0)-(a.likes||0))
+      : showList==="views" ? [...myPosts].sort((a,b)=>(b.views||0)-(a.views||0))
+      : myPosts;
+    if(list.length===0) return emptyList(showList==="active"?"No active posts right now. Your expired posts are still under Posts shared.":"You have not posted yet.");
+    return (
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        {list.map(p=>renderPostRow(p,showList==="likes"&&likesReceived.filter(l=>l.postId===p.id).length?("liked by "+likesReceived.filter(l=>l.postId===p.id).map(l=>"@"+l.user).join(", ")):null))}
+      </div>
+    );
+  };
   // The privacy screen was never rendered — the button set showPrivacy but nothing opened.
   if(showPrivacy) return <PrivacySettingsScreen tier={tier} privacySettings={privacySettings} onUpdate={onPrivacyUpdate} onBack={()=>setShowPrivacy(false)}/>;
   if(legal) return <LegalScreen doc={legal} onBack={()=>setLegal(null)}/>;
@@ -1776,27 +1899,30 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         )}
       </div>
 
-      {/* Stats grid — 8 metrics */}
+      {/* Stats grid — every counter is tappable and lists what it counts.
+          Posts shared is all-time, including expired posts. */}
       <div style={{marginBottom:14}}>
-        <div style={{fontSize:11,color:C.muted,fontWeight:600,marginBottom:8}}>YOUR STATS</div>
+        <div style={{fontSize:11,color:C.muted,fontWeight:600,marginBottom:8}}>YOUR STATS · TAP A COUNTER TO SEE IT</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:9}}>
           {[
-            {icon:"📝",label:"Posts shared",   value:String(statPosts),   color:t.color},
-            {icon:"❤️",label:"Total likes",    value:String(statLikes),   color:C.accent},
-            {icon:"💬",label:"Comments",        value:String(statComments),color:C.purple},
-            {icon:"👁", label:"Total views",    value:String(statViews),   color:C.blue},
-            {icon:"◉", label:"Max reach",      value:t.r===Infinity?"∞ World":`${t.r} km`, color:C.green},
-            {icon:"⚡",label:"Active posts",   value:String(activePosts.length), color:C.orange},
+            {key:"posts",   icon:"📝",label:"Posts shared",   value:String(statPosts),   color:t.color},
+            {key:"likes",   icon:"❤️",label:"Total likes",    value:String(statLikes),   color:C.accent},
+            {key:"comments",icon:"💬",label:"Comments",        value:String(statComments),color:C.purple},
+            {key:"views",   icon:"👁", label:"Total views",    value:String(statViews),   color:C.blue},
+            {key:"reach",   icon:"◉", label:"Max reach",      value:t.r===Infinity?"∞ World":`${t.r} km`, color:C.green},
+            {key:"active",  icon:"⚡",label:"Active posts",   value:String(activePosts.length), color:C.orange},
           ].map(s=>(
-            <div key={s.label} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:"13px 14px",display:"flex",alignItems:"center",gap:11}}>
+            <button key={s.key} onClick={()=>setShowList(showList===s.key?null:s.key)} style={{background:C.card,border:`1px solid ${showList===s.key?s.color:C.border}`,borderRadius:13,padding:"13px 14px",display:"flex",alignItems:"center",gap:11,cursor:"pointer",textAlign:"left",fontFamily:"DM Sans,sans-serif"}}>
               <div style={{width:36,height:36,borderRadius:10,background:`${s.color}15`,border:`1px solid ${s.color}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>{s.icon}</div>
-              <div style={{minWidth:0}}>
+              <div style={{minWidth:0,flex:1}}>
                 <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:16,color:s.color,lineHeight:1}}>{s.value}</div>
                 <div style={{color:C.muted,fontSize:11,marginTop:3}}>{s.label}</div>
               </div>
-            </div>
+              <span style={{color:C.muted,fontSize:12,flexShrink:0}}>{showList===s.key?"▾":"›"}</span>
+            </button>
           ))}
         </div>
+        {showList&&<div style={{marginTop:10,background:C.card,border:`1px solid ${C.border}`,borderRadius:13,padding:"12px"}}>{renderCounterList()}</div>}
       </div>
 
       {/* Daily share counter */}
@@ -2214,8 +2340,9 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
 
 // ─── PUBLIC PROFILE SCREEN ────────────────────────────────────
 // Shown when any @username is tapped anywhere in the app
-function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, currentUser, blocked, onBlock, onUnblock}) {
+function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, currentUser, blocked, onBlock, onUnblock, onOpenPost}) {
   const [confirmBlock,setConfirmBlock]=useState(false);
+  const [sortBy,setSortBy]=useState("posts"); // counters sort the post list below, like the own profile
   // Build a mock public profile from what we know about this user
   // In a real app this would be fetched from the server
   const isMe = profileUser.user === currentUser?.name?.toLowerCase().replace(/ /g,"_");
@@ -2267,18 +2394,18 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
             </div>
           )}
 
-          {/* Public stats */}
+          {/* Public stats — tappable, they sort the post list below */}
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:9,marginBottom:14,paddingTop:10,borderTop:`1px solid ${C.border}`}}>
             {[
-              {icon:"📝", label:"Posts",    value:userPosts.length, color:t.color},
-              {icon:"❤️", label:"Likes",    value:totalLikes,       color:C.accent},
-              {icon:"💬", label:"Comments", value:totalComments,    color:C.purple},
+              {key:"posts",    icon:"📝", label:"Posts",    value:userPosts.length, color:t.color},
+              {key:"likes",    icon:"❤️", label:"Likes",    value:totalLikes,       color:C.accent},
+              {key:"comments", icon:"💬", label:"Comments", value:totalComments,    color:C.purple},
             ].map(s=>(
-              <div key={s.label} style={{background:C.surface,borderRadius:11,padding:"10px 8px",textAlign:"center"}}>
+              <button key={s.key} onClick={()=>setSortBy(s.key)} style={{background:C.surface,border:`1px solid ${sortBy===s.key?s.color:"transparent"}`,borderRadius:11,padding:"10px 8px",textAlign:"center",cursor:"pointer",fontFamily:"DM Sans,sans-serif"}}>
                 <div style={{fontSize:16,marginBottom:3}}>{s.icon}</div>
                 <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:16,color:s.color}}>{s.value}</div>
                 <div style={{color:C.muted,fontSize:10,marginTop:2}}>{s.label}</div>
-              </div>
+              </button>
             ))}
           </div>
 
@@ -2359,8 +2486,8 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
             </div>
           ):(
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
-              {userPosts.slice(0,5).map(p=>(
-                <div key={p.id} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,overflow:"hidden"}}>
+              {[...userPosts].sort((a,b)=>sortBy==="likes"?(b.likes||0)-(a.likes||0):sortBy==="comments"?(b.comments?.length||0)-(a.comments?.length||0):(b.createdAt||0)-(a.createdAt||0)).map(p=>(
+                <div key={p.id} onClick={()=>onOpenPost&&onOpenPost(p)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,overflow:"hidden",cursor:onOpenPost?"pointer":"default"}}>
                   {p.img&&<img src={p.img} alt="" style={{width:"100%",display:"block",height:140,objectFit:"cover"}}/>}
                   <div style={{padding:"11px 13px"}}>
                     <p style={{fontSize:13,lineHeight:1.5,marginBottom:8,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{p.content}</p>
@@ -2374,7 +2501,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
                   </div>
                 </div>
               ))}
-              {userPosts.length>5&&<div style={{textAlign:"center",fontSize:12,color:C.muted,padding:"8px 0"}}>+{userPosts.length-5} more posts</div>}
+              {/* All active posts are listed, not only the first five. */}
             </div>
           )}
         </div>
@@ -3187,6 +3314,11 @@ export default function App() {
   const isLaunchOffer=launchIsActive(launchUntil)&&tier===LAUNCH_TIER;
   const [posts,setPosts]=useState(INIT_POSTS);
   const [postsLoading,setPostsLoading]=useState(true);
+  // Profile history (12 Dec 2026): every post and comment the user ever
+  // made, including expired posts. Posts expire from the public feed,
+  // never from the author's own profile. Loaded separately from the
+  // feed, whose 50-post limit would otherwise drop older own posts.
+  const [myHistory,setMyHistory]=useState({posts:[],comments:[],likesReceived:[]});
   const [showCreate,setSC]=useState(false);
   const [detail,setDetail]=useState(null);
   // Deep link (?post=<id>) from a shared link. The id is read once at
@@ -3387,6 +3519,41 @@ export default function App() {
     return ()=>{ cancelled = true; };
   },[authed]);
 
+  // ── Profile history: all my posts and comments, forever ─────
+  // The posts policy lets an author read their own posts even after
+  // they expire (supabase-profile-history.sql), so this query returns
+  // the full history, not only active posts. Comments I made on other
+  // people's posts are kept too, even if that post later expires and
+  // is no longer readable, the comment itself still shows.
+  useEffect(()=>{
+    if(!authed || !supabase || !user?.id) return;
+    let cancelled=false;
+    (async()=>{
+      const uid=user.id;
+      const {data:myRows} = await supabase.from("posts").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(200);
+      const myIds=(myRows||[]).map(r=>r.id);
+      const {data:myCmts} = await supabase.from("comments").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(200);
+      const {data:cmtsOnMine} = myIds.length ? await supabase.from("comments").select("*").in("post_id",myIds).order("created_at",{ascending:true}) : {data:[]};
+      const {data:likesOnMine} = myIds.length ? await supabase.from("post_likes").select("post_id,user_id").in("post_id",myIds) : {data:[]};
+      const commentPostIds=[...new Set((myCmts||[]).map(c=>c.post_id))];
+      const {data:commentPosts} = commentPostIds.length ? await supabase.from("posts").select("id,content,link,type,user_id,expires_at,moderation_status").in("id",commentPostIds) : {data:[]};
+      const profileIds=[...new Set([uid,...(cmtsOnMine||[]).map(c=>c.user_id),...(likesOnMine||[]).map(l=>l.user_id),...(commentPosts||[]).map(p=>p.user_id)])];
+      const {data:profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id",profileIds.length?profileIds:["00000000-0000-0000-0000-000000000000"]);
+      const profilesById=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
+      const commentsByPost={};
+      (cmtsOnMine||[]).forEach(c=>{ (commentsByPost[c.post_id]=commentsByPost[c.post_id]||[]).push(c); });
+      const likesByPost={};
+      (likesOnMine||[]).forEach(l=>{ (likesByPost[l.post_id]=likesByPost[l.post_id]||[]).push(l); });
+      const myPostsMapped=(myRows||[]).map(r=>mapDbPost(r,profilesById,commentsByPost,likesByPost));
+      const postById=Object.fromEntries(myPostsMapped.map(p=>[p.id,p]));
+      (commentPosts||[]).forEach(r=>{ if(!postById[r.id]) postById[r.id]={id:r.id,uid:r.user_id,content:r.content,link:r.link||undefined,type:r.type||"text",expiresAt:r.expires_at?Date.parse(r.expires_at):null,mod:r.moderation_status||"approved"}; });
+      const myCommentsMapped=(myCmts||[]).map(c=>({id:c.id,postId:c.post_id,text:c.content,time:timeAgo(c.created_at),createdAt:c.created_at?Date.parse(c.created_at):Date.now(),post:postById[c.post_id]||null}));
+      const likesReceived=(likesOnMine||[]).map(l=>{ const lp=profilesById[l.user_id]; const ln=lp?.username||lp?.display_name||"user"; return {postId:l.post_id,uid:l.user_id,user:ln,av:initials(ln),avatar:lp?.avatar_url||null,post:postById[l.post_id]||null}; });
+      if(!cancelled) setMyHistory({posts:myPostsMapped,comments:myCommentsMapped,likesReceived});
+    })();
+    return ()=>{ cancelled=true; };
+  },[authed,user?.id,posts.length]);
+
   // ── Deep link (?post=<id>) ────────────────────────────────────
   // Fetch that one post directly, with no sign-in required: the posts
   // policy lets everyone read approved, unexpired posts, and profiles
@@ -3526,12 +3693,17 @@ export default function App() {
         if(mod?.decision && mod.decision!=="approved"){ showToast("This comment couldn't be posted — it goes against the community rules."); return; }
       }catch(e){ console.error("moderate comment",e); }
       const {data, error} = await supabase.from("comments").insert({post_id:pid, user_id:user.id, content:txt}).select("id").single();
-      if(error) console.error("comment", error); else if(data?.id) { cid = data.id;
+      // Never show a comment that did not save (12 Dec 2026): the old
+      // code added it to the screen even when the insert failed, so it
+      // looked live and then vanished on reload, as if it was deleted.
+      if(error){ console.error("comment", error); showToast("Could not save your comment. Please try again."); return; }
+      if(data?.id) { cid = data.id;
         const post=posts.find(p=>p.id===pid); if(post?.uid) notifyUser(post.uid,"comment",pid,`${user.name} commented on your post: ${txt.slice(0,80)}`); }
     }
     const c={id:cid,uid:user?.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,text:txt,time:"just now",likes:0};
-    setPosts(ps=>ps.map(p=>p.id===pid?{...p,comments:[...p.comments,c]}:p));
-    setDetail(prev=>prev?.id===pid?{...prev,comments:[...prev.comments,c]}:prev);
+    setPosts(ps=>ps.map(p=>p.id===pid?{...p,comments:p.comments.some(x=>x.id===c.id)?p.comments:[...p.comments,c]}:p));
+    setDetail(prev=>prev?.id===pid?{...prev,comments:prev.comments.some(x=>x.id===c.id)?prev.comments:[...prev.comments,c]}:prev);
+    setMyHistory(h=>({...h,comments:[{id:c.id,postId:pid,text:txt,time:"just now",createdAt:Date.now(),post:posts.find(p=>p.id===pid)||null},...h.comments.filter(x=>x.id!==c.id)]}));
   };
   const newPost=async p=>{
     const t=gT(tier);
@@ -4244,7 +4416,7 @@ export default function App() {
             {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead}/>}
             {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
             {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>}
-            {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} myStatus={myStatus}
+            {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} history={myHistory} onOpenPost={openDetail} myStatus={myStatus}
               onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>{setProfile(pr=>({...pr,...p})); if(p.avatar_url!==undefined) setPosts(ps=>ps.map(po=>po.uid===user.id?{...po,avatar:p.avatar_url}:po));}}
               isAdmin={!!profile?.is_admin} openReportCount={openReportCount} onOpenModeration={()=>setShowModeration(true)} onExportData={exportMyData} exportState={exportState} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer} onSignOut={handleSignOut}/>} 
@@ -4286,6 +4458,7 @@ export default function App() {
             myStatus={myStatus}
             onOpenDM={person=>{setViewingProfile(null);openDM(person);}}
             posts={posts}
+            onOpenPost={p=>{setViewingProfile(null);openDetail(p);}}
             currentUser={user}
             blocked={!!(viewingProfile.id&&blockedIds.has(viewingProfile.id))}
             onBlock={viewingProfile.id?()=>blockUser(viewingProfile.id):undefined}
