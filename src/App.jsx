@@ -907,6 +907,38 @@ function spotifyEmbed(raw){
   return {short:false,type,id};
 }
 
+// SoundCloud links (12 Dec 2026): track and set links become an
+// embedded player, short on.soundcloud.com links resolve server-side.
+function soundcloudEmbed(raw){
+  const u=safeHttpUrl(raw);
+  if(!u) return null;
+  const host=u.hostname.toLowerCase();
+  if(host==="on.soundcloud.com") return {short:true,url:null};
+  if(host!=="soundcloud.com"&&host!=="m.soundcloud.com") return null;
+  const seg=u.pathname.split("/").filter(Boolean);
+  if(seg.length<2||["discover","stream","search","upload","you","settings"].includes(seg[0])) return null;
+  return {short:false,url:"https://soundcloud.com"+u.pathname};
+}
+// Dropbox / direct audio links (12 Dec 2026): a shared music file
+// plays inside ShareMe. Dropbox share links stream with raw=1.
+const AUDIO_EXT=/\.(mp3|wav|m4a|ogg|oga|flac|aac)$/i;
+function audioLink(raw){
+  const u=safeHttpUrl(raw);
+  if(!u) return null;
+  const host=u.hostname.toLowerCase();
+  const isDropbox=host==="dropbox.com"||host==="www.dropbox.com"||host==="dl.dropboxusercontent.com";
+  if(!AUDIO_EXT.test(u.pathname)) return null;
+  let stream=u.href;
+  if(host==="dropbox.com"||host==="www.dropbox.com"){
+    const v=new URL(u.href);
+    v.searchParams.delete("dl");
+    v.searchParams.set("raw","1");
+    stream=v.href;
+  }
+  const name=decodeURIComponent(u.pathname.split("/").filter(Boolean).pop()||"Audio file");
+  return {stream,name,isDropbox};
+}
+
 // Generic link preview cache, so scrolling the feed does not refetch
 // the same preview again and again.
 const linkPreviewCache=new Map();
@@ -926,9 +958,11 @@ function PostLink({link}){
   const [preview,setPreview]=useState(()=>linkPreviewCache.get(link)||null);
   const maps=googleMapsPlace(link);
   const spotify=spotifyEmbed(link);
+  const soundcloud=soundcloudEmbed(link);
+  const audio=audioLink(link);
   const ytId=youTubeId(link);
-  const needsResolve=!!(maps?.short||spotify?.short);
-  const isGeneric=!!(link&&!maps&&!spotify&&!ytId&&safeHttpUrl(link));
+  const needsResolve=!!(maps?.short||spotify?.short||soundcloud?.short);
+  const isGeneric=!!(link&&!maps&&!spotify&&!soundcloud&&!audio&&!ytId&&safeHttpUrl(link));
   useEffect(()=>{
     if(!needsResolve||!supabase) return;
     let cancelled=false;
@@ -952,6 +986,31 @@ function PostLink({link}){
   if(!link) return null;
   const place=maps?.short?(resolvedUrl?googleMapsPlace(resolvedUrl):null):maps;
   const spot=spotify?.short?(resolvedUrl?spotifyEmbed(resolvedUrl):null):spotify;
+  const sc=soundcloud?.short?(resolvedUrl?soundcloudEmbed(resolvedUrl):null):soundcloud;
+  if(soundcloud&&(sc?.url||soundcloud.short)){
+    return (
+      <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#1a1a1a"}}>
+        <button onClick={e=>{e.stopPropagation();window.open(link,"_blank","noopener,noreferrer");}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+          <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>☁️ SoundCloud</span>
+          <span style={{color:"#ff5500",fontSize:11,fontWeight:700,flexShrink:0}}>Open in SoundCloud ↗</span>
+        </button>
+        {sc?.url
+          ? <iframe src={"https://w.soundcloud.com/player/?url="+encodeURIComponent(sc.url)+"&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false"} title="SoundCloud player" loading="lazy" allow="autoplay" style={{display:"block",width:"100%",height:166,border:"none"}}/>
+          : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading SoundCloud player…</div>}
+      </div>
+    );
+  }
+  if(audio){
+    return (
+      <div onClick={e=>e.stopPropagation()} style={{marginTop:7,borderRadius:11,border:`1px solid ${C.border}`,background:C.surface,padding:"10px 12px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,fontSize:13,fontWeight:600,marginBottom:8}}>
+          <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🎵 {audio.name}</span>
+          <span style={{color:C.muted,fontSize:11,flexShrink:0}}>{audio.isDropbox?"Dropbox":"Audio"}</span>
+        </div>
+        <audio controls preload="metadata" src={audio.stream} style={{display:"block",width:"100%"}}/>
+      </div>
+    );
+  }
   if(spotify&&(spot?.id||spotify.short)){
     return (
       <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#121212"}}>
@@ -1074,19 +1133,14 @@ async function fetchCommentLikes(commentIds){
   return byComment;
 }
 function WeatherBadge({post}){
-  const snapshot=(post.weatherTemp!=null&&post.weatherCode!=null)
+  // Stable weather (12 Dec 2026): snapshot at posting only. Older
+  // posts without a snapshot show no badge, never live weather that
+  // changes through the day.
+  const w=(post.weatherTemp!=null&&post.weatherCode!=null)
     ? {temp:Math.round(post.weatherTemp),code:post.weatherCode,isDay:post.weatherIsDay!==false}
     : null;
-  const [live,setLive]=useState(null);
-  useEffect(()=>{
-    if(snapshot||post.lat==null||post.lng==null) return;
-    let cancelled=false;
-    fetchWeather(post.lat,post.lng).then(w=>{ if(!cancelled&&w) setLive(w); });
-    return ()=>{cancelled=true;};
-  },[post.lat,post.lng]);
-  const w=snapshot||live;
   if(!w) return null;
-  return <span title={snapshot?"Weather when this was posted":"Weather there now"} style={{background:"rgba(96,165,250,.12)",color:C.blue,border:"1px solid rgba(96,165,250,.3)",borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>{weatherIcon(w.code,w.isDay)} {w.temp}°</span>;
+  return <span title="Weather when this was posted" style={{background:"rgba(96,165,250,.12)",color:C.blue,border:"1px solid rgba(96,165,250,.3)",borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>{weatherIcon(w.code,w.isDay)} {w.temp}°</span>;
 }
 
 // ─── POST CARD ────────────────────────────────────────────────
@@ -1462,7 +1516,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
         {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
-        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube and Spotify play inside ShareMe, Google Maps shows a map, other links show their title and image.</div>}
+        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube, Spotify, SoundCloud and Dropbox music play inside ShareMe, Google Maps shows a map, other links show their title and image.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
