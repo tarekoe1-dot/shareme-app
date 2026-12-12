@@ -68,26 +68,33 @@ const DUR_OPTIONS = [
 
 // Category hard caps (hours) — some categories should never run stale
 const CAT_MAX_DUR = {
-  food:   24,      // specials expire end of day, always
-  promo:  48,      // deals should be fresh
-  sports: 48,      // match-day content
+  travel: 720,     // trips and places stay useful for a month
+  family: 168,
+  help:   168,
   music:  168,     // shows/tours can run a week
-  events: 168,
-  retail: 168,
+  food:   24,      // specials expire end of day, always
   jobs:   720,     // job listings need a month
+  events: 168,
+  // legacy categories, kept so old posts keep their duration rules
+  promo:  48,
+  sports: 48,
+  retail: 168,
   social: 720,
-  community: 24,   // personal posts
+  community: 24,
 };
 
 // Category-suggested default duration (hours)
 const CAT_DEFAULT_DUR = {
+  travel: 168,
+  family: 72,
+  help:   72,
+  music:  72,
   food:   24,
+  jobs:   168,
+  events: 72,
   promo:  24,
   sports: 24,
-  music:  72,
-  events: 72,
   retail: 72,
-  jobs:   168,
   social: 72,
   community: 24,
 };
@@ -179,19 +186,28 @@ const distBand = km => {
 const dmIsActive=(person,viewerRadius)=>person?.status===true&&person?.dist!=null&&person.dist<=viewerRadius;
 
 // ─── CATEGORIES ──────────────────────────────────────────────
+// Categories (12 Dec 2026, Tareq's set): Travel, Family, Help, Music,
+// Food, Jobs, Events. Community, Retail, Sports, Promos and Social
+// were removed from the filter and composer, legacy definitions stay
+// below so old posts still show their original badge in All.
 const CATS = [
   {id:"all",   l:"All",     icon:"◉",  color:C.muted},
-  {id:"community", l:"Community", icon:"👥", color:"#9d8cff"},
-  {id:"food",  l:"Food",    icon:"🍽️", color:"#ff8c42"},
-  {id:"events",l:"Events",  icon:"🎉", color:"#ff4d6d"},
+  {id:"travel",l:"Travel",  icon:"✈️", color:"#38bdf8"},
+  {id:"family",l:"Family",  icon:"👨‍👩‍👧", color:"#f472b6"},
+  {id:"help",  l:"Help",    icon:"🤝", color:"#2dd4bf"},
   {id:"music", l:"Music",   icon:"🎵", color:"#7b2fff"},
+  {id:"food",  l:"Food",    icon:"🍽️", color:"#ff8c42"},
   {id:"jobs",  l:"Jobs",    icon:"💼", color:"#4d9fff"},
+  {id:"events",l:"Events",  icon:"🎉", color:"#ff4d6d"},
+];
+const LEGACY_CATS = [
+  {id:"community", l:"Community", icon:"👥", color:"#9d8cff"},
   {id:"retail",l:"Retail",  icon:"🛍️", color:"#f5c842"},
   {id:"sports",l:"Sports",  icon:"⚽", color:"#3ddc84"},
   {id:"promo", l:"Promos",  icon:"🏷️", color:"#ff42d4"},
   {id:"social",l:"Social",  icon:"📱", color:"#2dd4bf"},
 ];
-const gC = id => CATS.find(c=>c.id===id)||CATS[0];
+const gC = id => CATS.find(c=>c.id===id)||LEGACY_CATS.find(c=>c.id===id)||CATS[0];
 
 // ─── BOOSTS ──────────────────────────────────────────────────
 const BOOSTS = [
@@ -1116,7 +1132,23 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
+  const [peopleResults,setPeopleResults]=useState([]);
   const t=gT(tier);
+  // People search (12 Dec 2026): the search bar also finds people by
+  // nickname (username) or name (display name), not only posts.
+  useEffect(()=>{
+    const q=search.trim().replace(/^@/,"");
+    if(q.length<2||!supabase){ setPeopleResults([]); return; }
+    let cancelled=false;
+    const timer=setTimeout(async()=>{
+      const safe=q.replace(/[%_,()]/g," ");
+      const {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").or(`username.ilike.%${safe}%,display_name.ilike.%${safe}%`).limit(10);
+      if(cancelled) return;
+      if(error){ console.error("people search",error); setPeopleResults([]); return; }
+      setPeopleResults((data||[]).filter(pr=>!(blockedIds&&blockedIds.has(pr.id))));
+    },300);
+    return ()=>{cancelled=true;clearTimeout(timer);};
+  },[search]);
 
   // ── Nearby feed logic ──────────────────────────────────────
   // ONE RULE (Dec 2026 rebuild): a post travels as far as its poster
@@ -1214,7 +1246,21 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
       {/* Search + category filters */}
       <div style={{padding:"0 13px 10px"}}>
-        <Inp placeholder="🔍 Search posts…" value={search} onChange={e=>setSearch(e.target.value)} style={{marginBottom:10}}/>
+        <Inp placeholder="🔍 Search posts, people, @nickname…" value={search} onChange={e=>setSearch(e.target.value)} style={{marginBottom:10}}/>
+        {peopleResults.length>0&&<div style={{marginBottom:10,background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"8px 10px"}}>
+          <div style={{fontSize:11,color:C.muted,fontWeight:700,marginBottom:4}}>PEOPLE</div>
+          {peopleResults.map(pr=>{
+            const name=pr.display_name||pr.username||"user";
+            return <button key={pr.id} onClick={()=>onViewProfile&&onViewProfile({id:pr.id,user:pr.username||name,av:name.slice(0,2).toUpperCase(),avatar:pr.avatar_url||null,tier:"free",dist:0,status:false,bio:pr.bio||"",verified:false})} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",background:"none",border:"none",borderTop:`1px solid ${C.border}`,padding:"8px 2px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
+              <Av av={name.slice(0,2).toUpperCase()} avatar={pr.avatar_url||null} style={{width:34,height:34,borderRadius:10,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0}}/>
+              <span style={{flex:1,minWidth:0}}>
+                <span style={{display:"block",fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</span>
+                <span style={{display:"block",fontSize:11,color:C.muted}}>@{pr.username||name}</span>
+              </span>
+              <span style={{color:C.muted}}>›</span>
+            </button>;
+          })}
+        </div>}
         <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:4}}>
           {CATS.map(c=><button key={c.id} onClick={()=>setCat(c.id)} style={{background:cat===c.id?`${c.color}20`:C.surface,border:`1px solid ${cat===c.id?c.color:C.border}`,borderRadius:20,padding:"5px 11px",color:cat===c.id?c.color:C.muted,fontSize:11,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0,transition:"all .2s"}}>{c.icon} {c.l}</button>)}
         </div>
@@ -1331,7 +1377,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   // dropped (the modal used to close and the text was lost).
   const burst=canPost(lastPostTime, t.burstMins);
   const [type,setType]=useState("text");
-  const [cat,setCat]=useState("community");
+  const [cat,setCat]=useState("help");
   const [text,setText]=useState("");
   const [link,setLink]=useState("");
   const [linkErr,setLinkErr]=useState("");
@@ -1913,6 +1959,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const [editing,setEditing]=useState(false);
   const [showPrivacy,setShowPrivacy]=useState(false);
   const [legal,setLegal]=useState(null);
+  const [nickname,setNickname]=useState(profile?.username||"");
   const [bio,setBio]=useState(profile?.bio||"");
   const [website,setWebsite]=useState(profile?.website||"");
   const [instagram,setInstagram]=useState(profile?.instagram||"");
@@ -1927,8 +1974,9 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const [avatarUrl,setAvatarUrl]=useState(null);
   const [uploadingAvatar,setUploadingAvatar]=useState(false);
   const [avatarError,setAvatarError]=useState(null);
+  const [showPhotoChoice,setShowPhotoChoice]=useState(false);
   const avatarInput=useRef(null);
-  useEffect(()=>{ if(!profile) return; setBio(profile.bio||""); setWebsite(profile.website||""); setInstagram(profile.instagram||""); setTwitter(profile.twitter||""); setFacebook(profile.facebook||""); setAvatarUrl(profile.avatar_url||null); },[profile]);
+  useEffect(()=>{ if(!profile) return; setNickname(profile.username||""); setBio(profile.bio||""); setWebsite(profile.website||""); setInstagram(profile.instagram||""); setTwitter(profile.twitter||""); setFacebook(profile.facebook||""); setAvatarUrl(profile.avatar_url||null); },[profile]);
   // Profile photo: upload to the avatars bucket, save the public URL on
   // the profile, and remove the previous photo so old files do not pile up.
   const changeAvatar=async(e)=>{
@@ -1966,14 +2014,31 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
     } else setAvatarError("Could not remove your photo. Please try again.");
     setUploadingAvatar(false);
   };
+  // Nickname change, allowed two times (12 Dec 2026). The count lives
+  // on the profile, unchanged nickname does not use a change, and a
+  // taken nickname is refused before anything is saved.
+  const nameChangesUsed=profile?.name_changes||0;
+  const nameChangesLeft=Math.max(0,2-nameChangesUsed);
   const saveProfile=async()=>{
     if(!supabase||!user?.id) return;
     setSavingProfile(true); setProfileError(null);
-    const {error}=await supabase.from("profiles").update({bio:bio||null,website:website||null,instagram:instagram||null,twitter:twitter||null,facebook:facebook||null}).eq("id",user.id);
+    const newNick=nickname.trim().replace(/^@/,"");
+    const oldNick=profile?.username||"";
+    const nickChanged=newNick.toLowerCase()!==oldNick.toLowerCase();
+    const updates={bio:bio||null,website:website||null,instagram:instagram||null,twitter:twitter||null,facebook:facebook||null};
+    if(nickChanged){
+      if(!/^[A-Za-z0-9_.]{3,30}$/.test(newNick)){ setSavingProfile(false); setProfileError("Nickname must be 3 to 30 characters, letters, numbers, dot or underscore."); return; }
+      if(nameChangesLeft<=0){ setSavingProfile(false); setProfileError("You have used both nickname changes."); return; }
+      const {data:taken}=await supabase.from("profiles").select("id").ilike("username",newNick).neq("id",user.id).maybeSingle();
+      if(taken){ setSavingProfile(false); setProfileError("That nickname is already taken."); return; }
+      updates.username=newNick;
+      updates.name_changes=nameChangesUsed+1;
+    }
+    const {error}=await supabase.from("profiles").update(updates).eq("id",user.id);
     setSavingProfile(false);
     if(error){ console.error("save profile",error); setProfileError("Could not save your profile: "+(error.message||"please try again.")); return; }
     setEditing(false); setProfileSaved(true); setTimeout(()=>setProfileSaved(false),2500);
-    if(onProfileSaved) onProfileSaved({bio,website,instagram,twitter,facebook});
+    if(onProfileSaved) onProfileSaved({bio,website,instagram,twitter,facebook,...(nickChanged?{username:newNick,name_changes:nameChangesUsed+1}:{})});
   };
   const deleteAccount=async()=>{
     if(!supabase) return;
@@ -2063,14 +2128,14 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
           <div style={{flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",gap:5}}>
             <div style={{position:"relative",width:66,height:66}}>
               <Av av={user.name.slice(0,2).toUpperCase()} avatar={avatarUrl} style={{width:66,height:66,borderRadius:18,background:`linear-gradient(135deg,${t.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:700,fontFamily:"Syne,sans-serif",boxShadow:`0 4px 18px ${t.color}55`}}/>
-              <button onClick={()=>avatarInput.current?.click()} disabled={uploadingAvatar} title="Change photo" style={{position:"absolute",bottom:-4,right:-4,width:24,height:24,borderRadius:"50%",background:C.surface,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>📷</button>
+              <button onClick={()=>setShowPhotoChoice(true)} disabled={uploadingAvatar} title="Change photo" style={{position:"absolute",bottom:-4,right:-4,width:24,height:24,borderRadius:"50%",background:C.surface,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>📷</button>
               <input ref={avatarInput} type="file" accept="image/*" onChange={changeAvatar} style={{display:"none"}}/>
             </div>
             {uploadingAvatar
               ?<span style={{fontSize:10,color:C.muted}}>Uploading…</span>
               :avatarUrl
                 ?<button onClick={removeAvatar} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Remove photo</button>
-                :<button onClick={()=>avatarInput.current?.click()} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Add photo</button>}
+                :<button onClick={()=>setShowPhotoChoice(true)} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Add photo</button>}
             {avatarError&&<div style={{fontSize:10,color:"#ff8fa0",maxWidth:66,textAlign:"center"}}>{avatarError}</div>}
           </div>
           <div style={{flex:1}}>
@@ -2086,6 +2151,8 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         </div>
         {editing?(
           <div style={{display:"flex",flexDirection:"column",gap:9}}>
+            <Inp placeholder="@nickname" value={nickname} onChange={e=>setNickname(e.target.value)} disabled={nameChangesLeft<=0}/>
+            <div style={{fontSize:11,color:C.muted,marginTop:-4}}>{nameChangesLeft>0?`Nickname can be changed ${nameChangesLeft} more ${nameChangesLeft===1?"time":"times"} (2 total).`:"Both nickname changes used."}</div>
             <Inp textarea rows={2} placeholder="Bio…" value={bio} onChange={e=>setBio(e.target.value)}/>
             <Inp placeholder="🌐 Website URL" value={website} onChange={e=>setWebsite(e.target.value)}/>
             <Inp placeholder="📸 Instagram handle" value={instagram} onChange={e=>setInstagram(e.target.value)}/>
@@ -2186,6 +2253,24 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             {deleteError&&<div style={{fontSize:11,color:"#ff8fa0",marginTop:10,lineHeight:1.5}}>{deleteError}</div>}
           </div>}
       </div>
+      {/* Photo access choice: limited or full. ShareMe only ever
+          receives the one photo you choose, your phone controls the
+          actual library permission in its own picker. */}
+      {showPhotoChoice&&<div onClick={()=>setShowPhotoChoice(false)} style={{position:"fixed",inset:0,zIndex:1300,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+        <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28}}>
+          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:16,marginBottom:6}}>Profile photo access</div>
+          <div style={{fontSize:12,color:C.muted,lineHeight:1.6,marginBottom:14}}>Choose how much access to give. ShareMe only receives the one photo you pick, never your whole library. Your phone may also ask in its own photo picker, there you can allow limited access to selected photos only, or full access.</div>
+          <button onClick={()=>{setShowPhotoChoice(false);avatarInput.current?.click();}} style={{width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.teal}`,borderRadius:11,padding:"12px 14px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",marginBottom:9}}>
+            <span style={{display:"block",fontSize:13,fontWeight:700}}>🔒 Limited access, choose one photo</span>
+            <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>Recommended. Pick a single photo for your profile.</span>
+          </button>
+          <button onClick={()=>{setShowPhotoChoice(false);avatarInput.current?.click();}} style={{width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",marginBottom:9}}>
+            <span style={{display:"block",fontSize:13,fontWeight:700}}>🖼️ Full access, browse all photos</span>
+            <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>Browse your library in the picker. ShareMe still only receives the photo you choose.</span>
+          </button>
+          <button onClick={()=>setShowPhotoChoice(false)} style={{width:"100%",background:"none",border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Cancel</button>
+        </div>
+      </div>}
     </div>
   );
 }
@@ -3691,7 +3776,7 @@ export default function App() {
     const plng = row.lng ?? prof?.last_lng ?? null;
     return {
       id: row.id, uid: row.user_id, user: uname, av: initials(uname), avatar: prof?.avatar_url || null,
-      type: row.type || "text", cat: row.category || "community",
+      type: row.type || "text", cat: row.category || "help",
       content: row.content, link: row.link || undefined,
       img: row.image_url || undefined, tags: row.tags || [],
       isAd: !!row.is_ad, durH: row.duration_hours ?? 24,
@@ -3906,7 +3991,7 @@ export default function App() {
       if(error||cancelled){ if(error) console.error("load nearby",error); return; }
       const list=(data||[]).map(r=>{
         const name=r.username||r.display_name||"user";
-        return {id:r.id,user:name,av:initials(name),avatar:r.avatar_url||null,bio:r.bio||"",status:true,dist:r.dist_km||0};
+        return {id:r.id,user:name,av:name.slice(0,2).toUpperCase(),avatar:r.avatar_url||null,bio:r.bio||"",status:true,dist:r.dist_km||0};
       });
       if(!cancelled) setNearby(list);
     })();
@@ -3994,7 +4079,7 @@ export default function App() {
     let dbId = Date.now();
     if(supabase && user?.id){
       const {data, error} = await supabase.from("posts").insert({
-        user_id: user.id, type: p.type || "text", category: p.cat || "community",
+        user_id: user.id, type: p.type || "text", category: p.cat || "help",
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
         reach_km: reachKm === Infinity ? 20000 : reachKm,
@@ -4041,7 +4126,7 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("username,display_name,name_changes,bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen").eq("id",id).maybeSingle();
     if(data){
       setProfile(data);
       setPrivacySettings({
@@ -4174,7 +4259,7 @@ export default function App() {
         return d!=null&&d<=0.5;
       }).slice(0,50);
       if(!recipients.length) return;
-      const catLabel=(CATS.find(c=>c.id===cat)?.l)||"community";
+      const catLabel=(CATS.find(c=>c.id===cat)?.l)||"help";
       const snippet=(content||"").slice(0,80);
       const rows=recipients.map(pr=>({user_id:pr.id,actor_id:user.id,type:"nearby_post",post_id:postId,content:`${user.name} shared nearby in ${catLabel}: ${snippet}`}));
       const {error}=await supabase.from("notifications").insert(rows);
@@ -4282,7 +4367,7 @@ export default function App() {
       if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
-      const withPerson={id:oid,user:name,av:initials(name),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,dist};
+      const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,dist};
       return {id:"c-"+oid,with:withPerson,msgs,unread:unreadCount,graceUntil:null,active:dmIsActive(withPerson,gT(tier).r)};
     });
     setConvos(list);
