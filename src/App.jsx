@@ -1531,6 +1531,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   const [locZone,setLocZone]=useState(availableZones.some(z=>z.id===preferredZone)?preferredZone:(availableZones[0]?.id||"area"));
   const [showZonePicker,setShowZonePicker]=useState(false);
   const [notifyNearby,setNotifyNearby]=useState(false);
+  const [phase,setPhase]=useState("form"); // form | posting | shared
   const zone=gZ(locZone);
 
   // Duration
@@ -1562,8 +1563,10 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
       if(!safeHttpUrl(link)){ setLinkErr("Enter a valid link starting with http:// or https://"); return; }
     }
     const tagArr=tags.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
+    setPhase("posting");
     onPost({type,cat,content:text,link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
-    onClose();
+    setTimeout(()=>setPhase("shared"),700);
+    setTimeout(()=>onClose(),2600);
   };
 
   const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"]];
@@ -1571,6 +1574,14 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   return (
     <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end"}}>
       <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,margin:"0 auto",background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28,maxHeight:"90vh",overflowY:"auto"}}>
+        {phase!=="form" ? (
+          <div style={{textAlign:"center",padding:"34px 10px 22px"}}>
+            <div style={{width:72,height:72,margin:"0 auto 16px",borderRadius:"50%",background:phase==="shared"?"rgba(61,220,132,.15)":"rgba(255,77,109,.12)",border:`2px solid ${phase==="shared"?C.green:C.accent}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:34}}>{phase==="shared"?"✓":"◎"}</div>
+            <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:21,marginBottom:8}}>{phase==="shared"?"Post shared":"Posting..."}</div>
+            <div style={{fontSize:13,color:C.muted,lineHeight:1.6,marginBottom:20}}>{phase==="shared"?"Your post was posted. It may take a few seconds to pass the safety check before everyone can see it.":"Sending your post and checking it is safe to share."}</div>
+            {phase==="shared"&&<Btn onClick={onClose} style={{width:"100%",padding:12}}>View my post</Btn>}
+          </div>
+        ) : (<>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18}}>New Post</div>
           <button onClick={onClose} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,width:28,height:28,cursor:"pointer",color:C.muted,fontSize:16}}>×</button>
@@ -1726,6 +1737,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           </div>
         )}
         <Btn onClick={submit} disabled={limitReached||!burst.ok||!text.trim()||charsLeft<0} style={{width:"100%",padding:12}}>Share Now ◎</Btn>
+        </>)}
       </div>
     </div>
   );
@@ -4974,7 +4986,7 @@ export default function App() {
           })}
         </div>}
       </div>
-      {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
+      {showCreate&&<CreateModal onPost={p=>{newPost(p);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
