@@ -1051,7 +1051,7 @@ function PostLink({link}){
     );
   }
   if(netflix){
-    const cleanTitle=(preview?.title||"Netflix").replace(/^Watch\s+/i,"").replace(/\s*\|\s*Netflix.*$/i,"").trim()||"Netflix";
+    const cleanTitle=(preview?.title||"Netflix").replace(/^Watch\s+/i,"").replace(/\s*\|\s*Netflix.*$/i,"").replace(/^[\s,.;:!?\u0027"\u201c\u201d\u2018\u2019\u00ab\u00bb]+/,"").replace(/[\s,.;:!?\u0027"\u201c\u201d\u2018\u2019\u00ab\u00bb]+$/,"").trim()||"Netflix";
     return (
       <button onClick={e=>{e.stopPropagation();window.open(link,"_blank","noopener,noreferrer");}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:"#141414",border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
         {(preview?.image_data||preview?.image)
