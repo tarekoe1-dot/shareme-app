@@ -3596,6 +3596,8 @@ export default function App() {
     return null;
   });
   const [locIsLastKnown,setLocIsLastKnown]=useState(()=>!!loc);
+  const locRef=useRef(loc);
+  useEffect(()=>{ locRef.current=loc; },[loc]);
   const [locationError,setLocationError]=useState(null); // null | "denied" | "unavailable"
   const [locationAttempt,setLocationAttempt]=useState(0);
   const [upConf,setUpConf]=useState(null);
@@ -3762,13 +3764,14 @@ export default function App() {
       }),
     };
   };
-  useEffect(()=>{
-    if(!authed || !supabase) return;
-    let cancelled = false;
-    (async()=>{
+  // Live feed (12 Dec 2026): posts, comments and likes reload in
+  // place on a poll, nobody should refresh the page to see new posts.
+  const loadPosts=async()=>{
+    if(!supabase) return;
+    {
       const {data: rows, error} = await supabase.from("posts")
         .select("*").order("created_at", {ascending:false}).limit(50);
-      if(error || cancelled) { if(error) console.error("load posts", error); if(!cancelled) setPostsLoading(false); return; }
+      if(error) { console.error("load posts", error); setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
       const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
       const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
@@ -3784,10 +3787,27 @@ export default function App() {
       const likesByPost = {};
       (likes || []).forEach(l=>{ (likesByPost[l.post_id] = likesByPost[l.post_id] || []).push(l); });
       const commentLikesById = await fetchCommentLikes((cmts||[]).map(c=>c.id));
-      if(!cancelled) { setPosts((rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost, commentLikesById))); setPostsLoading(false); }
-    })();
-    return ()=>{ cancelled = true; };
-  },[authed]);
+      const mapped=(rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost, commentLikesById)).map(p=>{
+        const l=locRef.current;
+        if(!l||p.lat==null||p.lng==null||p.locZone==="none") return p;
+        return {...p,dist:Math.max(0.1,Math.round(haversineKm(l.lat,l.lng,p.lat,p.lng)*10)/10)};
+      });
+      setPosts(prev=>{
+        // Keep optimistic own posts not yet in the database list.
+        const freshIds=new Set(mapped.map(x=>x.id));
+        const optimistic=prev.filter(x=>x.uid===user?.id&&!freshIds.has(x.id)&&(Date.now()-(x.createdAt||0)<120000));
+        return [...optimistic,...mapped];
+      });
+      setPostsLoading(false);
+      // Open post stays current too, comments arrive while viewing.
+      setDetail(d=>{
+        if(!d) return d;
+        const fresh=mapped.find(x=>x.id===d.id);
+        return fresh?{...d,comments:fresh.comments,likes:fresh.likes,likedByMe:fresh.likedByMe,views:Math.max(fresh.views||0,d.views||0)}:d;
+      });
+    }
+  };
+  useEffect(()=>{ if(authed) loadPosts(); },[authed]);
 
   // ── Profile history: all my posts and comments, forever ─────
   // The posts policy lets an author read their own posts even after
@@ -3795,10 +3815,9 @@ export default function App() {
   // the full history, not only active posts. Comments I made on other
   // people's posts are kept too, even if that post later expires and
   // is no longer readable, the comment itself still shows.
-  useEffect(()=>{
-    if(!authed || !supabase || !user?.id) return;
-    let cancelled=false;
-    (async()=>{
+  const loadMyHistory=async()=>{
+    if(!supabase || !user?.id) return;
+    {
       const uid=user.id;
       const {data:myRows} = await supabase.from("posts").select("*").eq("user_id",uid).order("created_at",{ascending:false}).limit(200);
       const myIds=(myRows||[]).map(r=>r.id);
@@ -3820,10 +3839,10 @@ export default function App() {
       (commentPosts||[]).forEach(r=>{ if(!postById[r.id]) postById[r.id]={id:r.id,uid:r.user_id,content:r.content,link:r.link||undefined,type:r.type||"text",expiresAt:r.expires_at?Date.parse(r.expires_at):null,mod:r.moderation_status||"approved"}; });
       const myCommentsMapped=(myCmts||[]).map(c=>({id:c.id,postId:c.post_id,text:c.content,time:timeAgo(c.created_at),createdAt:c.created_at?Date.parse(c.created_at):Date.now(),post:postById[c.post_id]||null}));
       const likesReceived=(likesOnMine||[]).map(l=>{ const lp=profilesById[l.user_id]; const ln=lp?.username||lp?.display_name||"user"; return {postId:l.post_id,uid:l.user_id,user:ln,av:initials(ln),avatar:lp?.avatar_url||null,post:postById[l.post_id]||null}; });
-      if(!cancelled) setMyHistory({posts:myPostsMapped,comments:myCommentsMapped,likesReceived});
-    })();
-    return ()=>{ cancelled=true; };
-  },[authed,user?.id,posts.length]);
+      setMyHistory({posts:myPostsMapped,comments:myCommentsMapped,likesReceived});
+    }
+  };
+  useEffect(()=>{ if(authed) loadMyHistory(); },[authed,user?.id]);
 
   // ── Deep link (?post=<id>) ────────────────────────────────────
   // Fetch that one post directly, with no sign-in required: the posts
@@ -4364,7 +4383,7 @@ export default function App() {
   // Poll for new messages and alerts so they appear without a refresh.
   useEffect(()=>{
     if(!authed) return;
-    const iv=setInterval(()=>{ loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },15000);
+    const iv=setInterval(()=>{ loadPosts(); loadMyHistory(); loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },15000);
     return ()=>clearInterval(iv);
   },[authed]);
   // Poll the open DM thread so incoming messages appear without refresh.
