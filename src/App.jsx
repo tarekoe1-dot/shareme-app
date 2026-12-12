@@ -1138,31 +1138,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
-  const [peopleResults,setPeopleResults]=useState([]);
   const t=gT(tier);
-  // People search (12 Dec 2026, security rule from Tareq): exact
-  // nickname only, no options or suggestions are ever shown. Partial
-  // typing reveals nobody, so the user list cannot be browsed. Only a
-  // full exact nickname match shows that one person.
-  useEffect(()=>{
-    const q=search.trim().replace(/^@/,"");
-    if(q.length<3||!supabase){ setPeopleResults([]); return; }
-    let cancelled=false;
-    const timer=setTimeout(async()=>{
-      const exact=q.replace(/([\\%_])/g,"\\$1");
-      const exactSpaced=q.replace(/_/g," ").replace(/([\\%_])/g,"\\$1");
-      let {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").ilike("username",exact).limit(1);
-      if(!error&&(!data||data.length===0)&&exactSpaced!==exact){
-        const second=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").ilike("username",exactSpaced).limit(1);
-        data=second.data; error=second.error;
-      }
-      if(cancelled) return;
-      if(error){ console.error("people search",error); setPeopleResults([]); return; }
-      setPeopleResults((data||[]).filter(pr=>!(blockedIds&&blockedIds.has(pr.id))));
-    },300);
-    return ()=>{cancelled=true;clearTimeout(timer);};
-  },[search]);
-
   // ── Nearby feed logic ──────────────────────────────────────
   // ONE RULE (Dec 2026 rebuild): a post travels as far as its poster
   // paid for. Reach is stored on the post at creation as reachKm (the
@@ -1189,7 +1165,9 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   // is not capped per user any more.
   const applyUserCap = (arr) => arr;
 
-  // Search matches post text, author, and EVERY tag on the post, not
+  // Search matches post text and EVERY tag, not people. People search
+  // is a different search and does not belong in the feed search bar
+  // (12 Dec 2026, Tareq). Search matches post text and EVERY tag on the post, not
   // just the first one (tags were never checked before, so only a tag
   // word that also appeared in the text would ever match). A leading
   // "#" in the query is ignored, so "#food" and "food" both work.
@@ -1197,7 +1175,6 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const matchesSearch=p=>{
     if(!searchQ) return true;
     if((p.content||"").toLowerCase().includes(searchQ)) return true;
-    if((p.user||"").toLowerCase().includes(searchQ)) return true;
     return (p.tags||[]).some(t=>(t||"").toLowerCase().replace(/^#/,"").includes(searchQ));
   };
 
@@ -1259,21 +1236,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
       {/* Search + category filters */}
       <div style={{padding:"0 13px 10px"}}>
-        <Inp placeholder="🔍 Search posts, #tags, exact @nickname…" value={search} onChange={e=>setSearch(e.target.value)} style={{marginBottom:10}}/>
-        {peopleResults.length>0&&<div style={{marginBottom:10,background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"8px 10px"}}>
-          <div style={{fontSize:11,color:C.muted,fontWeight:700,marginBottom:4}}>PEOPLE</div>
-          {peopleResults.map(pr=>{
-            const name=pr.display_name||pr.username||"user";
-            return <button key={pr.id} onClick={()=>onViewProfile&&onViewProfile({id:pr.id,user:pr.username||name,av:name.slice(0,2).toUpperCase(),avatar:pr.avatar_url||null,tier:"free",dist:0,status:false,bio:pr.bio||"",verified:false})} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",background:"none",border:"none",borderTop:`1px solid ${C.border}`,padding:"8px 2px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
-              <Av av={name.slice(0,2).toUpperCase()} avatar={pr.avatar_url||null} style={{width:34,height:34,borderRadius:10,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0}}/>
-              <span style={{flex:1,minWidth:0}}>
-                <span style={{display:"block",fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</span>
-                <span style={{display:"block",fontSize:11,color:C.muted}}>@{pr.username||name}</span>
-              </span>
-              <span style={{color:C.muted}}>›</span>
-            </button>;
-          })}
-        </div>}
+        <Inp placeholder="🔍 Search posts, #tags…" value={search} onChange={e=>setSearch(e.target.value)} style={{marginBottom:10}}/>
         <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:4}}>
           {CATS.map(c=><button key={c.id} onClick={()=>setCat(c.id)} style={{background:cat===c.id?`${c.color}20`:C.surface,border:`1px solid ${cat===c.id?c.color:C.border}`,borderRadius:20,padding:"5px 11px",color:cat===c.id?c.color:C.muted,fontSize:11,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0,transition:"all .2s"}}>{c.icon} {c.l}</button>)}
         </div>
