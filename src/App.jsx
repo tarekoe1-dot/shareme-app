@@ -1774,13 +1774,13 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMa
             </div>}
             {notifs.map(n=>(
               <div key={n.id} onClick={()=>onOpenNotif&&onOpenNotif(n)}
-                style={{background:n.unread?C.aS:C.card,border:`1px solid ${n.unread?C.aG:C.border}`,borderRadius:12,padding:"11px 14px",display:"flex",alignItems:"flex-start",gap:11,cursor:"pointer",transition:"all .2s"}}>
+                style={{background:(n.unread||n.isNew)?C.aS:C.card,border:`1px solid ${(n.unread||n.isNew)?C.aG:C.border}`,borderRadius:12,padding:"11px 14px",display:"flex",alignItems:"flex-start",gap:11,cursor:"pointer",transition:"all .2s"}}>
                 <div style={{width:34,height:34,borderRadius:9,background:C.surface,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>{n.icon}</div>
                 <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontSize:13,lineHeight:1.5,color:n.unread?C.text:C.muted}}>{n.text}</div>
+                  <div style={{fontSize:13,lineHeight:1.5,color:(n.unread||n.isNew)?C.text:C.muted}}>{n.text}</div>
                   <div style={{fontSize:11,color:C.muted,marginTop:3}}>{n.time}</div>
                 </div>
-                {n.unread&&<div style={{width:7,height:7,borderRadius:"50%",background:C.accent,flexShrink:0,marginTop:5}}/>}
+                {(n.unread||n.isNew)&&<div style={{width:7,height:7,borderRadius:"50%",background:C.accent,flexShrink:0,marginTop:5}}/>}
               </div>
             ))}
           </div>
@@ -3607,6 +3607,7 @@ export default function App() {
   const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
   const sharesUsed=user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0;
   const [unread,setUnread]=useState(0); // unread alerts badge
+  const seenNotifIdsRef=useRef(new Set()); // alerts seen this visit, stay highlighted
   // Real alerts live in public.notifications. Unread DMs are messages that
   // arrived after this session started, or after the thread was last opened.
   const [notifs,setNotifs]=useState([]);
@@ -4243,7 +4244,7 @@ export default function App() {
     const icons={like:"❤️",comment:"💬",message:"✉️",nearby_post:"📢"};
     const list=(data||[]).map(n=>({id:n.id,icon:icons[n.type]||"🔔",
       text:n.content||`${names[n.actor_id]||"Someone"} ${n.type==="like"?"liked your post":n.type==="comment"?"commented on your post":"sent you a message"}`,
-      time:timeAgo(n.created_at),unread:!n.is_read,type:n.type,postId:n.post_id,actorId:n.actor_id}));
+      time:timeAgo(n.created_at),unread:!n.is_read,isNew:seenNotifIdsRef.current.has(n.id),type:n.type,postId:n.post_id,actorId:n.actor_id}));
     setNotifs(list);
     setUnread(list.filter(n=>n.unread).length);
   };
@@ -4263,12 +4264,13 @@ export default function App() {
       if(post) openDetail(post);
     }
   };
+  // Opening Alerts clears the badge (12 Dec 2026): seen means read.
+  // The alerts that were new stay highlighted for this visit, so the
+  // user can tell which ones were new, then normal next visit.
   const markAllNotifsRead=async()=>{
-    setNotifs(ns=>ns.map(x=>({...x,unread:false})));
+    setNotifs(ns=>{ ns.filter(x=>x.unread).forEach(x=>seenNotifIdsRef.current.add(x.id)); return ns.map(x=>({...x,unread:false,isNew:x.isNew||x.unread})); });
     setUnread(0);
-    // Await the save and re-read from the database, so the badge reflects
-    // what actually stuck instead of clearing locally and coming back.
-    if(supabase&&user?.id){ const {error}=await supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false); if(error) console.error("mark all read",error); else loadNotifs(); }
+    if(supabase&&user?.id){ const {error}=await supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false); if(error) console.error("mark all read",error); }
   };
   // GDPR export: download everything the service holds about this account
   // as one JSON file. Reads only the user's own rows (RLS enforces this).
@@ -4752,7 +4754,7 @@ export default function App() {
             const col=tb.id==="upgrade"?C.gold:tb.id==="chat"?C.green:C.accent;
             const bc=tb.badgeColor||C.accent;
             return(
-              <button key={tb.id} className="nb" onClick={()=>{setTab(tb.id);if(tb.id!=="chat")setActiveChat(null);if(tb.id==="notifs")markAllNotifsRead();}} style={{flex:1,background:"none",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"4px 0",color:active?col:C.muted,position:"relative"}}>
+              <button key={tb.id} className="nb" onClick={()=>{setTab(tb.id);if(tb.id!=="chat")setActiveChat(null);if(tb.id==="notifs")markAllNotifsRead(); else seenNotifIdsRef.current.clear();}} style={{flex:1,background:"none",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"4px 0",color:active?col:C.muted,position:"relative"}}>
                 <span style={{fontSize:14}}>{tb.icon}</span>
                 <span style={{fontSize:9,fontFamily:"Syne,sans-serif",fontWeight:600}}>{tb.label}</span>
                 {tb.badge>0&&!active&&<div style={{position:"absolute",top:0,right:"10%",minWidth:14,height:14,borderRadius:7,background:bc,display:"flex",alignItems:"center",justifyContent:"center",fontSize:8,color:"white",fontWeight:700,padding:"0 3px"}}>{tb.badge}</div>}
