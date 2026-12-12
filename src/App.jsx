@@ -918,7 +918,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,onRetryLocation,blockedIds}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -997,7 +997,13 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
       {/* No location: explain why distances show as Unknown, so the user knows what to enable */}
       {locationError&&<div style={{margin:"0 13px 12px",background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.35)",borderRadius:11,padding:"10px 13px",display:"flex",alignItems:"center",gap:10}}>
         <span style={{fontSize:15}}>📍</span>
-        <span style={{flex:1,fontSize:12,color:C.muted,lineHeight:1.5}}>Distances need your location. ShareMe works out how far a post is from you, so without it, it can only show Unknown. Turn location on for ShareMe, then tap Retry. Your exact position is never shown to other people, only the distance.</span>
+        <span style={{flex:1,fontSize:12,color:C.muted,lineHeight:1.5}}>{locationError==="denied"
+          ? (locIsLastKnown
+            ? "Location is off for ShareMe in this browser, so distances are from your last known place. In Safari: page settings, Website Settings, Location, Allow, then tap Retry. Your exact position is never shown to other people, only the distance."
+            : "Location is off for ShareMe in this browser, so distances can only show Unknown. In Safari: page settings, Website Settings, Location, Allow, then tap Retry. Your exact position is never shown to other people, only the distance.")
+          : (locIsLastKnown
+            ? "Could not get a fresh location, so distances are from your last known place. Tap Retry to try again."
+            : "Distances need your location. ShareMe works out how far a post is from you, so without it, it can only show Unknown. Tap Retry, and allow location if your browser asks. Your exact position is never shown to other people, only the distance.")}</span>
         <button onClick={onRetryLocation} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:8,color:C.text,padding:"7px 12px",fontWeight:700,fontSize:12,cursor:"pointer",flexShrink:0}}>Retry</button>
       </div>}
       {/* Feed tab switcher */}
@@ -1446,7 +1452,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
           <>
             <div style={{fontSize:28}}>📍</div>
             <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15}}>The map needs your location.</div>
-            <div style={{color:C.muted,fontSize:12,lineHeight:1.6,maxWidth:280,textAlign:"center"}}>ShareMe cannot place you, or the posts around you, without it. Turn location on for ShareMe, then tap Retry.</div>
+            <div style={{color:C.muted,fontSize:12,lineHeight:1.6,maxWidth:280,textAlign:"center"}}>{locationError==="denied"?"Location is off for ShareMe in this browser. In Safari: page settings, Website Settings, Location, Allow, then tap Retry.":"ShareMe cannot place you, or the posts around you, without it. Tap Retry, and allow location if your browser asks."}</div>
             <button type="button" onClick={onRetryLocation} style={{border:`1px solid ${C.accent}`,borderRadius:8,background:C.aS,color:C.text,padding:"9px 16px",fontWeight:700,cursor:"pointer"}}>Retry</button>
           </>
         ):(
@@ -3330,8 +3336,19 @@ export default function App() {
   const [previewAuth,setPreviewAuth]=useState(null); // null | "login" | "signup" — AuthScreen opened from the public preview
   const deepOpenedRef=useRef(false); // auto-open the linked post once per load, so closing it does not re-open it
   const [likersFor,setLikersFor]=useState(null);
-  const [loc,setLoc]=useState(null);
-  const [locationError,setLocationError]=useState(false);
+  // Last known location on this device (12 Dec 2026): restored at once
+  // so distances are not all Unknown while GPS loads, or when location
+  // permission is off in this browser. A fresh fix replaces it, and
+  // the banner says when distances are from the last known place.
+  const [loc,setLoc]=useState(()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem("shareme_last_loc")||"null");
+      if(saved&&typeof saved.lat==="number"&&typeof saved.lng==="number"&&Date.now()-(saved.at||0)<7*24*3600000) return {lat:saved.lat,lng:saved.lng};
+    }catch(e){}
+    return null;
+  });
+  const [locIsLastKnown,setLocIsLastKnown]=useState(()=>!!loc);
+  const [locationError,setLocationError]=useState(null); // null | "denied" | "unavailable"
   const [locationAttempt,setLocationAttempt]=useState(0);
   const [upConf,setUpConf]=useState(null);
   const [toast,setToast]=useState(null); // short info toast (post published / under review)
@@ -3599,6 +3616,16 @@ export default function App() {
       const d=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,g.lat,g.lng)*10)/10);
       return d===g.dist ? g : {...g,dist:d};
     }));
+    setMyHistory(h=>({...h,posts:h.posts.map(p=>{
+      if(p.lat==null||p.lng==null) return p;
+      const d=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,p.lat,p.lng)*10)/10);
+      return d===p.dist ? p : {...p,dist:d};
+    })}));
+    setDetail(d=>{
+      if(!d||d.lat==null||d.lng==null) return d;
+      const dist=Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,d.lat,d.lng)*10)/10);
+      return dist===d.dist ? d : {...d,dist};
+    });
   },[loc]);
 
 
@@ -3607,34 +3634,43 @@ export default function App() {
   // later is picked up. Without a location, nearby people can never match.
   useEffect(()=>{
     if(!authed) return;
+    const onFix=p=>{
+      const fresh={lat:p.coords.latitude,lng:p.coords.longitude};
+      setLoc(fresh); setLocIsLastKnown(false); setLocationError(null);
+      try{ localStorage.setItem("shareme_last_loc",JSON.stringify({...fresh,at:Date.now()})); }catch(e){}
+    };
     const ask=()=>{
-      if(!navigator.geolocation){ setLoc(null); setLocationError(true); return; }
+      if(!navigator.geolocation){ setLocationError("unavailable"); return; }
       // High-accuracy GPS first; indoors that fix often takes longer
       // than the timeout, so fall back to a fast low-accuracy fix
       // (wifi/cell) instead of leaving the user with no location and
       // every distance "Unknown". A rough fix is plenty for kilometre
-      // distances. If permission is denied both calls fail at once.
+      // distances. Permission denied (code 1) is different from a
+      // timeout: retrying cannot fix it, the banner must say how to
+      // allow location in this browser, and the last known location
+      // is kept so distances still show from there.
       navigator.geolocation.getCurrentPosition(
-        p=>{ setLoc({lat:p.coords.latitude,lng:p.coords.longitude}); setLocationError(false); },
-        ()=>{
+        onFix,
+        err=>{
+          if(err&&err.code===1){ setLocationError("denied"); return; }
           navigator.geolocation.getCurrentPosition(
-            p=>{ setLoc({lat:p.coords.latitude,lng:p.coords.longitude}); setLocationError(false); },
-            ()=>{ setLoc(null); setLocationError(true); },
+            onFix,
+            err2=>{ setLocationError(err2&&err2.code===1?"denied":"unavailable"); },
             {enableHighAccuracy:false,timeout:15000,maximumAge:60000}
           );
         },
         {enableHighAccuracy:true,timeout:8000}
       );
     };
-    setLocationError(false);
     ask();
     const iv=setInterval(ask, 5*60*1000);
     return ()=>clearInterval(iv);
   },[authed,locationAttempt]);
 
   const retryLocation=()=>{
-    setLoc(null);
-    setLocationError(false);
+    // Keep the last known location while retrying, so distances do
+    // not all flip back to Unknown during the retry.
+    setLocationError(null);
     setLocationAttempt(attempt=>attempt+1);
   };
 
@@ -3642,12 +3678,12 @@ export default function App() {
   // distance is ever returned to other users, never my coordinates.
   const [nearby,setNearby]=useState([]);
   useEffect(()=>{
-    if(!supabase||!user?.id||!loc) return;
+    if(!supabase||!user?.id||!loc||locIsLastKnown) return; // never publish a stale place as fresh
     supabase.from("profiles").update({last_lat:loc.lat,last_lng:loc.lng,last_seen:new Date().toISOString()}).eq("id",user.id)
       .then(({error})=>{ if(error) console.error("publish location",error); });
-  },[loc,user?.id]);
+  },[loc,locIsLastKnown,user?.id]);
   useEffect(()=>{
-    if(!authed||!supabase||!user?.id||!loc||!myStatus){ setNearby([]); return; }
+    if(!authed||!supabase||!user?.id||!loc||locIsLastKnown||!myStatus){ setNearby([]); return; } // nearby people need a fresh location, not the last known place
     let cancelled=false;
     (async()=>{
       const t=gT(tier);
@@ -4402,7 +4438,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} onRetryLocation={retryLocation} blockedIds={blockedIds}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
