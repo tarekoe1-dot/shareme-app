@@ -826,25 +826,46 @@ function spotifyEmbed(raw){
   return {short:false,type,id};
 }
 
-// Renders a post link: a YouTube URL becomes an embedded player, a
-// Google Maps URL becomes a map preview, a Spotify URL becomes an
-// embedded player, any other http(s) link becomes a row showing its
-// real hostname. Tapping another link asks first, so a misleading link
-// never opens by accident. Owns its own confirmation state, so the
-// feed cards, the detail view and the public preview all share the
-// same behaviour.
+// Generic link preview cache, so scrolling the feed does not refetch
+// the same preview again and again.
+const linkPreviewCache=new Map();
+
+// Renders a post link, thumb rule (12 Dec 2026): whoever shares a
+// link, there is a preview. YouTube and Spotify become embedded
+// players, Google Maps becomes a map preview, and every other link
+// gets a preview card with its image, title and description fetched
+// server-side, falling back to a hostname row if the site gives no
+// preview. Tapping a generic link still asks first, so a misleading
+// link never opens by accident. Owns its own confirmation state, so
+// the feed cards, the detail view and the public preview all share
+// the same behaviour.
 function PostLink({link}){
   const [confirm,setConfirm]=useState(false);
   const [resolvedUrl,setResolvedUrl]=useState(null);
+  const [preview,setPreview]=useState(()=>linkPreviewCache.get(link)||null);
   const maps=googleMapsPlace(link);
   const spotify=spotifyEmbed(link);
+  const ytId=youTubeId(link);
   const needsResolve=!!(maps?.short||spotify?.short);
+  const isGeneric=!!(link&&!maps&&!spotify&&!ytId&&safeHttpUrl(link));
   useEffect(()=>{
     if(!needsResolve||!supabase) return;
     let cancelled=false;
     supabase.functions.invoke("moderate-post",{body:{resolve_url:link}})
       .then(({data})=>{ if(!cancelled&&data?.final_url) setResolvedUrl(data.final_url); })
       .catch(e=>console.error("resolve short link",e));
+    return ()=>{cancelled=true;};
+  },[link]);
+  useEffect(()=>{
+    if(!isGeneric||!supabase||linkPreviewCache.has(link)) return;
+    let cancelled=false;
+    supabase.functions.invoke("moderate-post",{body:{preview_url:link}})
+      .then(({data})=>{
+        const p=data?.preview||null;
+        linkPreviewCache.set(link,p);
+        if(!cancelled&&p) setPreview(p);
+      })
+      .catch(e=>console.error("link preview",e));
     return ()=>{cancelled=true;};
   },[link]);
   if(!link) return null;
@@ -877,11 +898,10 @@ function PostLink({link}){
       </div>
     );
   }
-  const yt=youTubeId(link);
-  if(yt) return (
+  if(ytId) return (
     <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#000"}}>
       <div style={{position:"relative",paddingTop:"56.25%"}}>
-        <iframe src={"https://www.youtube-nocookie.com/embed/"+yt} title="YouTube video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:"none"}}/>
+        <iframe src={"https://www.youtube-nocookie.com/embed/"+ytId} title="YouTube video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:"none"}}/>
       </div>
     </div>
   );
@@ -890,10 +910,19 @@ function PostLink({link}){
   const host=url.hostname;
   const short=isShortLink(link);
   return (<>
-    <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",marginTop:7,padding:"6px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,cursor:"pointer",color:C.accent,fontSize:12,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
-      <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {host}</span>
-      <span style={{color:C.muted,fontSize:11,flexShrink:0}}>↗</span>
-    </button>
+    {preview&&(preview.title||preview.image||preview.description)
+      ? <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+          {preview.image&&<img src={preview.image} alt="" loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:180,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>}
+          <span style={{display:"block",padding:"9px 11px"}}>
+            {preview.title&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:13,fontWeight:700,lineHeight:1.4}}>{preview.title}</span>}
+            {preview.description&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:12,color:C.muted,lineHeight:1.5,marginTop:3}}>{preview.description}</span>}
+            <span style={{display:"block",fontSize:11,color:C.accent,marginTop:5}}>🔗 {preview.host||host} ↗</span>
+          </span>
+        </button>
+      : <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",marginTop:7,padding:"6px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,cursor:"pointer",color:C.accent,fontSize:12,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+          <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {host}</span>
+          <span style={{color:C.muted,fontSize:11,flexShrink:0}}>↗</span>
+        </button>}
     {confirm&&(
       <div className="mb" onClick={e=>{e.stopPropagation();setConfirm(false);}} style={{position:"fixed",inset:0,zIndex:1300,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
         <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,margin:"0 auto",background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28}}>
@@ -980,14 +1009,11 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   // Blocked users' posts never show here.
   const visible=live.filter(p=>inReach(p)&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
 
-  // Per-user feed cap — no single user dominates
-  const applyUserCap = (arr) => {
-    const counts = {};
-    return arr.filter(p => {
-      counts[p.user] = (counts[p.user]||0) + 1;
-      return counts[p.user] <= FEED_CAP_PER_USER;
-    });
-  };
+  // No per-user feed cap (12 Dec 2026, Tareq's decision): the old cap
+  // of 3 posts per user hid his Spotify post in All while it showed
+  // under Music. Everyone should see all available posts, so the feed
+  // is not capped per user any more.
+  const applyUserCap = (arr) => arr;
 
   // Search matches post text, author, and EVERY tag on the post, not
   // just the first one (tags were never checked before, so only a tag
@@ -1282,7 +1308,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
         {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
-        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>YouTube and Spotify links play inside ShareMe, Google Maps links show a map preview, other links ask before opening.</div>}
+        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube and Spotify play inside ShareMe, Google Maps shows a map, other links show their title and image.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
