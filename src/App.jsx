@@ -1114,9 +1114,12 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   );
 
   // ── World feed logic ───────────────────────────────────────
-  // The World tab shows only posts with global reach (World-tier
-  // posts), newest first like Nearby. No shuffle any more.
-  const worldLive = live.filter(p=>postReach(p)>=20000&&p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
+  // World shows ALL posts (12 Dec 2026, Tareq's decision): a friend
+  // who just joined on Local reach posted 913 km away and was
+  // invisible in both feeds, which feels broken. Nearby keeps the
+  // paid reach rule, World is discovery and friends, newest first,
+  // with distance and weather badges on every post.
+  const worldLive = live.filter(p=>p.mod!=="rejected"&&(p.mod==="approved"||p.mod==null||p.uid===userId)&&!(blockedIds&&blockedIds.has(p.uid)));
   const worldFiltered = applyUserCap(worldLive.filter(p=>{
     if(cat!=="all"&&p.cat!==cat) return false;
     if(!matchesSearch(p)) return false;
@@ -1207,7 +1210,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
         <>
           {/* World feed header */}
           <div style={{margin:"0 13px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-            <span style={{color:C.muted,fontSize:12}}><span style={{color:C.teal,fontWeight:600}}>🌍 Global stream</span> · newest first</span>
+            <span style={{color:C.muted,fontSize:12}}><span style={{color:C.teal,fontWeight:600}}>🌍 Everyone</span> · all posts, newest first</span>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {worldFiltered.map(p=>(
@@ -1236,8 +1239,8 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers}) {
           <div style={{fontSize:13,fontWeight:600}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted}}>{post.time}</div>
         </div>
-        {/* Country instead of distance — real posts have no country yet, so show nothing there */}
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
+        <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":"Unknown"}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
