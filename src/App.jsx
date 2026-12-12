@@ -1142,6 +1142,10 @@ function PostLink({link}){
   const url=safeHttpUrl(link);
   if(!url) return null; // unsafe or malformed links are never tappable
   const host=url.hostname;
+  const slugParts=url.pathname.split("/").map(x=>{try{return decodeURIComponent(x);}catch(e){return x;}}).filter(Boolean);
+  const genericSeg=new Set(["gr-el","en","tickets","ticket","music","events","event","products","product","index","home"]);
+  const slug=[...slugParts].reverse().find(x=>!genericSeg.has(x.toLowerCase())&&/[a-zA-Z]/.test(x))||"";
+  const fallbackTitle=slug.replace(/[-_]+/g," ").replace(/\s+/g," ").trim().replace(/\b\w/g,c=>c.toUpperCase())||host;
   const short=isShortLink(link);
   return (<>
     {preview&&(preview.title||preview.image||preview.image_data||preview.description)
@@ -1153,9 +1157,11 @@ function PostLink({link}){
             <span style={{display:"block",fontSize:11,color:C.accent,marginTop:5}}>🔗 {preview.host||host} ↗</span>
           </span>
         </button>
-      : <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",marginTop:7,padding:"6px 10px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,cursor:"pointer",color:C.accent,fontSize:12,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
-          <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔗 {host}</span>
-          <span style={{color:C.muted,fontSize:11,flexShrink:0}}>↗</span>
+      : <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+          <span style={{display:"block",padding:"9px 11px"}}>
+            <span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:13,fontWeight:700,lineHeight:1.4}}>🎟️ {fallbackTitle}</span>
+            <span style={{display:"block",fontSize:11,color:C.accent,marginTop:5}}>🔗 {host} ↗</span>
+          </span>
         </button>}
     {confirm&&(
       <div className="mb" onClick={e=>{e.stopPropagation();setConfirm(false);}} style={{position:"fixed",inset:0,zIndex:1300,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
