@@ -3345,7 +3345,7 @@ function CreateChannelModal({onClose,onCreate}) {
 }
 
 // ─── DM CHAT SCREEN ───────────────────────────────────────────
-function ChatScreen({convo,onBack,onSend,myStatus,tier}) {
+function ChatScreen({convo,onBack,onSend,myStatus,tier,onViewProfile}) {
   const [txt,setTxt]=useState("");
   const [msgs,setMsgs]=useState(convo.msgs);
   useEffect(()=>{ setMsgs(convo.msgs); },[convo]);
