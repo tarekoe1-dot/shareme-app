@@ -312,7 +312,7 @@ function GS() {
       @keyframes fl { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-7px)} }
       @keyframes sp { to{transform:rotate(360deg)} }
       .ce{animation:fU .3s ease both} .mb{animation:fI .2s ease both} .ms{animation:sU .28s cubic-bezier(.34,1.4,.64,1) both}
-      .pc{transition:border-color .18s,transform .15s;cursor:pointer} .pc:hover{border-color:rgba(255,77,109,.4)!important;transform:translateY(-1px)}
+      .pc{transition:border-color .18s,transform .15s;cursor:pointer} button:focus-visible,[role="button"]:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid ${C.teal};outline-offset:2px} @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}} .pc:hover{border-color:rgba(255,77,109,.4)!important;transform:translateY(-1px)}
       .sb{transition:all .2s} .sb:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.2)!important;box-shadow:0 8px 24px rgba(0,0,0,.4)}
       .nb{transition:color .2s}
       .leaflet-container{background:${C.bg}!important}
@@ -727,7 +727,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
         </div>
 
         {/* Image */}
-        {p.img&&<div style={{margin:"0 14px 12px",borderRadius:14,overflow:"hidden"}}><img src={p.img} alt="" style={{width:"100%",display:"block",maxHeight:300,objectFit:"cover"}}/></div>}
+        {p.img&&<div style={{margin:"0 14px 12px",borderRadius:14,overflow:"hidden"}}><img src={p.img} alt={`Photo shared by ${p.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",maxHeight:300,objectFit:"cover"}}/></div>}
 
         {/* Content */}
         <div style={{padding:"0 18px 12px"}}>
@@ -826,8 +826,9 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
 // initials on the gradient. `style` carries the size, radius and
 // gradient (the same box the initials div used); the photo fills it.
 function Av({av, avatar, style, onClick}) {
-  if (avatar) return <img src={avatar} alt="" onClick={onClick} style={{...style, objectFit:"cover", display:"block"}}/>;
-  return <div onClick={onClick} style={style}>{av}</div>;
+  const keyProps=onClick?{role:"button",tabIndex:0,"aria-label":"Open profile",onKeyDown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onClick(e);}}}:{};
+  if (avatar) return <img src={avatar} alt="Profile photo" loading="lazy" decoding="async" onClick={onClick} {...keyProps} style={{...style, objectFit:"cover", display:"block"}}/>;
+  return <div onClick={onClick} {...keyProps} style={style}>{av}</div>;
 }
 
 // ─── LINK HELPERS: YouTube embeds + safe external links ───────
@@ -1151,7 +1152,7 @@ function PostLink({link}){
   return (<>
     {preview&&(preview.title||preview.image||preview.image_data||preview.description)
       ? <button onClick={e=>{e.stopPropagation();setConfirm(true);}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
-          {(preview.image_data||preview.image)&&<img src={preview.image_data||preview.image} alt="" loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:180,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>}
+          {(preview.image_data||preview.image)&&<img src={preview.image_data||preview.image} alt="Link preview image" loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:180,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>}
           <span style={{display:"block",padding:"9px 11px"}}>
             {preview.title&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:13,fontWeight:700,lineHeight:1.4}}>{preview.title}</span>}
             {preview.description&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:12,color:C.muted,lineHeight:1.5,marginTop:3}}>{preview.description}</span>}
@@ -1251,7 +1252,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
   const cat=gC(post.cat);
 
   return (
-    <div className="pc" onClick={()=>onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
+    <div className="pc" role="button" tabIndex={0} aria-label={`Open post by ${post.user}: ${post.content||"shared link"}`} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();onOpen(post);}}} onClick={()=>onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
       {post.isAd&&<div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"3px 13px",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>✦ SPONSORED</span><CatBadge id={post.cat}/>{post.boosted&&<span style={{marginLeft:"auto",fontSize:9,color:C.orange,fontWeight:700}}>🚀 BOOSTED</span>}</div>}
       {/* Header */}
       <div style={{padding:"11px 13px 9px",display:"flex",alignItems:"center",gap:9}}>
@@ -1265,7 +1266,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
         <WeatherBadge post={post}/>
       </div>
-      {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
+      {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
         {post.link&&<PostLink link={post.link}/>}
@@ -1464,7 +1465,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
   const handleLike=e=>{e.stopPropagation();setLiked(l=>!l);onLike&&onLike(post.id,!liked);};
   const cat=gC(post.cat);
   return(
-    <div className="pc" onClick={()=>onOpen&&onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
+    <div className="pc" role="button" tabIndex={0} aria-label={`Open post by ${post.user}: ${post.content||"shared link"}`} onKeyDown={e=>{if((e.key==="Enter"||e.key===" ")&&onOpen){e.preventDefault();onOpen(post);}}} onClick={()=>onOpen&&onOpen(post)} style={{background:C.card,border:post.mod==="pending"?`1px solid ${C.gold}`:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
       {post.isAd&&<div style={{background:`linear-gradient(90deg,${C.gS},transparent)`,borderBottom:`1px solid rgba(245,200,66,.1)`,padding:"3px 13px",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:9,color:C.gold,fontWeight:700,fontFamily:"Syne,sans-serif"}}>✦ SPONSORED</span><CatBadge id={post.cat}/></div>}
       <div style={{padding:"11px 13px 9px",display:"flex",alignItems:"center",gap:9}}>
         <Av av={post.av} avatar={post.avatar} style={{width:36,height:36,borderRadius:11,flexShrink:0,background:`linear-gradient(135deg,${cat.color||C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}/>
@@ -1476,7 +1477,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
         <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":post.locZone==="none"?"No location":"Unknown"}</span>
         <WeatherBadge post={post}/>
       </div>
-      {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
+      {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
       <div style={{padding:"0 13px 10px"}}>
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
         {post.link&&<PostLink link={post.link}/>}
@@ -2037,23 +2038,24 @@ function UpgradeScreen({tier,user,onRefreshTier,launchUntil,isLaunchOffer}) {
 // Terms of Service and Privacy Policy. Wording reflects what the app
 // actually does today; update it whenever behaviour changes.
 const LEGAL = {
-  terms: {title:"Terms of Service", updated:"12 December 2026", sections:[
+  terms: {title:"Terms of Service", updated:"13 December 2026", sections:[
     ["1. What ShareMe is","ShareMe is a location-based sharing app. People share posts, photos, events and offers that others can discover nearby, on a map, or around the world, depending on the subscription tier.\n\nShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com."],
     ["2. Who can use ShareMe","You must be at least 16 years old to create an account. When you sign up, you must tick the confirmation that you are at least 16 and agree to these Terms and the Privacy Policy. We record the date and Terms version of that confirmation. If we learn that an account belongs to someone under 16 or that the confirmation was false, we may close the account."],
     ["3. Your account","You are responsible for keeping your sign-in details safe and for everything done through your account. Tell us straight away if you believe your account has been used without your permission. We may suspend or close accounts that break these terms."],
     ["4. What you share","You are responsible for what you post. You must not share anything illegal, misleading, or harmful, including hate speech, harassment, threats, explicit sexual content involving anyone under 18, spam, scams, or content that infringes someone else's rights.\n\nYou keep ownership of what you post. By posting, you give ShareMe a licence to display it to other users as the app is designed to do, for as long as the post is live."],
     ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin on a tier that allows it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
-    ["6. Subscriptions and payments","Some features are paid. Payments are processed securely by Stripe: you pay on Stripe's own checkout page, never by typing card details into ShareMe, and you will see the price, billing period and renewal terms before you pay.\n\nLaunch offer: new accounts get Local free for 3 months from sign-up. The expiry date is shown in the app, on your Profile and on the Upgrade screen. You cannot upgrade or downgrade while the offer runs. When it ends, your account returns to Free unless you subscribe to a paid plan.\n\nPaid subscriptions renew automatically until you cancel. You can cancel at any time and keep access until the end of the period you have paid for. Refunds follow EU consumer law."],
-    ["7. Content moderation","Before a post goes live it is automatically checked for explicit, violent or drug-related content. Posts the check cannot decide on are held for a human review. We may also remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
-    ["8. Availability and liability","ShareMe is provided as it is. We work to keep it running, but we do not guarantee it will always be available or error free. Nothing in these terms limits rights you have under EU or Greek consumer law that cannot be limited."],
-    ["9. Changes to these terms","We may update these terms when the app or the law changes. We will show the new version in the app and update the date above. Continuing to use ShareMe after a change means you accept the updated terms."],
-    ["10. Governing law","These terms are governed by the laws of Greece and the European Union. If you are a consumer, you keep the protection of the mandatory laws of the country where you live."],
+    ["6. Subscriptions and payments","Some features are paid. Payments are processed securely by Stripe: you pay on Stripe's own checkout page, never by typing card details into ShareMe, and you will see the price, billing period and renewal terms before you pay.\n\nLaunch offer: new accounts get Local free for 3 months from sign-up. The expiry date is shown in the app, on your Profile and on the Upgrade screen. You cannot upgrade or downgrade while the offer runs. When it ends, your account returns to Free unless you subscribe to a paid plan.\n\nPaid subscriptions are monthly, renew automatically at the price shown at checkout until you cancel, and cancellation stops the next renewal while keeping access until the end of the period already paid for. The free Local launch offer does not convert into a paid subscription by itself. Refunds follow EU consumer law; contact us if a charge looks wrong."],
+    ["7. Copyright complaints","If you believe content on ShareMe infringes your copyright, email tarekhelayil@hotmail.com with your contact details, a description and location of the work, the ShareMe post or account involved, and a statement that you believe in good faith that the use is not authorised. We will review promptly and may remove content or restrict repeat infringers. If your content was removed and you believe this was a mistake, contact us with the details."],
+    ["8. Content moderation","Before a post goes live it is automatically checked for explicit, violent or drug-related content. Posts the check cannot decide on are held for a human review. We may also remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
+    ["9. Availability and liability","ShareMe is provided as it is. We work to keep it running, but we do not guarantee it will always be available or error free. Nothing in these terms limits rights you have under EU or Greek consumer law that cannot be limited."],
+    ["10. Changes to these terms","We may update these terms when the app or the law changes. We will show the new version in the app and update the date above. Continuing to use ShareMe after a change means you accept the updated terms."],
+    ["11. Governing law","These terms are governed by the laws of Greece and the European Union. If you are a consumer, you keep the protection of the mandatory laws of the country where you live."],
   ]},
-  privacy: {title:"Privacy Policy", updated:"12 December 2026", sections:[
+  privacy: {title:"Privacy Policy", updated:"13 December 2026", sections:[
     ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
-    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. When you post, we also store the approximate location where the post was made, so its pin stays in the same place on the map; other users only ever see that pin slightly offset, never your exact position.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
+    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. When you post, we also store the approximate location where the post was made, so its pin stays in the same place on the map; other users see that pin slightly offset for Area posts; if you deliberately choose Exact spot on an eligible tier, the pin is placed at the post location.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
     ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
-    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, Stripe to process payments, and Sightengine to automatically check post text and photos for explicit, violent or drug-related content before they go live; Sightengine only receives the post text and photo for that check. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
+    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, Stripe to process payments, and Sightengine to automatically check post text and photos for explicit, violent or drug-related content before they go live; Sightengine only receives the post text and photo for that check. When you view embedded or linked content, services such as YouTube, Instagram, Spotify, SoundCloud, OpenStreetMap, Google Maps, Netflix and Open-Meteo may receive your IP address and browser information under their own privacy policies. Link preview checks may send the shared public link to our preview and safety providers. Fonts and map software are bundled with ShareMe and are not loaded from Google Fonts or unpkg. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time. You can download a copy of your data yourself from your Profile (Download my data).\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
@@ -2129,6 +2131,8 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       const {error:upErr}=await supabase.storage.from("avatars").upload(path,file,{contentType:file.type||"image/jpeg"});
       if(upErr) throw upErr;
       const url=supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+      const {data:mod,error:modErr}=await supabase.functions.invoke("moderate-post",{body:{avatar_url:url}});
+      if(modErr||mod?.decision!=="approved"){ await supabase.storage.from("avatars").remove([path]); throw new Error("avatar moderation"); }
       const {error:dbErr}=await supabase.from("profiles").update({avatar_url:url}).eq("id",user.id);
       if(dbErr) throw dbErr;
       if(avatarUrl&&avatarUrl.includes("/avatars/")){
@@ -2137,7 +2141,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
       }
       setAvatarUrl(url);
       if(onProfileSaved) onProfileSaved({avatar_url:url});
-    }catch(err){ console.error("avatar upload",err); setAvatarError("Could not upload your photo. Please try again."); }
+    }catch(err){ console.error("avatar upload",err); setAvatarError("That photo could not be approved. Please choose another photo."); }
     setUploadingAvatar(false);
   };
   const removeAvatar=async()=>{
@@ -2212,7 +2216,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const openHistoryPost=p=>{ if(p&&onOpenPost) onOpenPost(p); };
   const renderPostRow=(p,extra)=>(
     <button key={p.id} onClick={()=>openHistoryPost(p)} style={{display:"flex",gap:10,width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 12px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
-      {p.img&&<img src={p.img} alt="" style={{width:42,height:42,borderRadius:9,objectFit:"cover",flexShrink:0}}/>}
+      {p.img&&<img src={p.img} alt="Post photo" loading="lazy" decoding="async" style={{width:42,height:42,borderRadius:9,objectFit:"cover",flexShrink:0}}/>}
       <span style={{flex:1,minWidth:0}}>
         <span style={{display:"block",fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{postSnippet(p)}</span>
         <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>{p.time} · {postStatus(p)} · ❤️ {p.likes||0} · 💬 {p.comments?.length||0} · 👁 {p.views||0}{extra?" · "+extra:""}</span>
@@ -2472,7 +2476,7 @@ function PublicPostPreview({state, post, onSignIn}) {
                 <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2}}><span style={{color:C.muted,fontSize:11}}>{post.time}</span><CatBadge id={post.cat}/></div>
               </div>
             </div>
-            {post.img&&<div style={{margin:"0 14px 12px",borderRadius:14,overflow:"hidden"}}><img src={post.img} alt="" style={{width:"100%",display:"block",maxHeight:300,objectFit:"cover"}}/></div>}
+            {post.img&&<div style={{margin:"0 14px 12px",borderRadius:14,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",maxHeight:300,objectFit:"cover"}}/></div>}
             <div style={{padding:"0 16px 14px"}}>
               <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{post.content}</p>
               {post.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"1px 7px",fontSize:10,color:C.muted,marginRight:4,marginBottom:4}}>#{t}</span>)}
@@ -2583,7 +2587,7 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
         {held.map(p=>(
           <div key={p.id} style={{background:C.card,border:`1px solid ${C.gold}`,borderRadius:13,padding:"13px 14px"}}>
             <div style={{fontSize:13,lineHeight:1.55,marginBottom:8}}>{p.content}</div>
-            {p.image_url&&<img src={p.image_url} alt="" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
+            {p.image_url&&<img src={p.image_url} alt="Post photo for moderation" loading="lazy" decoding="async" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
             <div style={{fontSize:11,color:C.muted,lineHeight:1.7,marginBottom:10}}>
               By @{p.authorName} · {p.category||""} · {timeAgo(p.created_at)}<br/>
               {p.moderation_reason?<>Held because: <span style={{color:C.text}}>{p.moderation_reason}</span><br/></>:null}
@@ -2606,7 +2610,7 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
         {shown.map(r=>(
           <div key={r.id} style={{background:C.card,border:`1px solid ${r.status==="open"?C.aG:C.border}`,borderRadius:13,padding:"13px 14px"}}>
             <div style={{fontSize:13,lineHeight:1.55,marginBottom:8}}>{r.post?r.post.content:"(post already removed)"}</div>
-            {r.post?.image_url&&<img src={r.post.image_url} alt="" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
+            {r.post?.image_url&&<img src={r.post.image_url} alt="Reported post photo" loading="lazy" decoding="async" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
             <div style={{fontSize:11,color:C.muted,lineHeight:1.7,marginBottom:10}}>
               By @{r.authorName} · {r.post?.category||""} · {timeAgo(r.post?.created_at||r.created_at)}<br/>
               Reported by @{r.reporterName} · {timeAgo(r.created_at)}<br/>
@@ -2907,7 +2911,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
               {[...userPosts].sort((a,b)=>sortBy==="likes"?(b.likes||0)-(a.likes||0):sortBy==="comments"?(b.comments?.length||0)-(a.comments?.length||0):(b.createdAt||0)-(a.createdAt||0)).map(p=>(
                 <div key={p.id} onClick={()=>onOpenPost&&onOpenPost(p)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,overflow:"hidden",cursor:onOpenPost?"pointer":"default"}}>
-                  {p.img&&<img src={p.img} alt="" style={{width:"100%",display:"block",height:140,objectFit:"cover"}}/>}
+                  {p.img&&<img src={p.img} alt={`Photo shared by ${p.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:140,objectFit:"cover"}}/>}
                   <div style={{padding:"11px 13px"}}>
                     <p style={{fontSize:13,lineHeight:1.5,marginBottom:8,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{p.content}</p>
                     <div style={{display:"flex",gap:12,alignItems:"center"}}>
@@ -3903,8 +3907,8 @@ export default function App() {
     // without a location. If neither exists the post has no place.
     // No-location posts must never fall back to the author's last
     // seen place, that would leak the location they chose to hide.
-    const plat = row.loc_zone==="none" ? null : (row.lat ?? prof?.last_lat ?? null);
-    const plng = row.loc_zone==="none" ? null : (row.lng ?? prof?.last_lng ?? null);
+    const plat = row.loc_zone==="none" ? null : (row.lat ?? null);
+    const plng = row.loc_zone==="none" ? null : (row.lng ?? null);
     return {
       id: row.id, uid: row.user_id, user: uname, av: initials(uname), avatar: prof?.avatar_url || null,
       type: row.type || "text", cat: row.category || "general",
@@ -3939,7 +3943,7 @@ export default function App() {
         .select("*").order("created_at", {ascending:false}).limit(50);
       if(error) { console.error("load posts", error); setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
-      const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
+      const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
       const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
       const postIds = (rows || []).map(r=>r.id);
       const {data: cmts} = postIds.length
@@ -3993,7 +3997,7 @@ export default function App() {
       const commentPostIds=[...new Set((myCmts||[]).map(c=>c.post_id))];
       const {data:commentPosts} = commentPostIds.length ? await supabase.from("posts").select("id,content,link,type,user_id,expires_at,moderation_status").in("id",commentPostIds) : {data:[]};
       const profileIds=[...new Set([uid,...(cmtsOnMine||[]).map(c=>c.user_id),...(likesOnMine||[]).map(l=>l.user_id),...(commentPosts||[]).map(p=>p.user_id)])];
-      const {data:profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id",profileIds.length?profileIds:["00000000-0000-0000-0000-000000000000"]);
+      const {data:profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",profileIds.length?profileIds:["00000000-0000-0000-0000-000000000000"]);
       const profilesById=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
       const commentsByPost={};
       (cmtsOnMine||[]).forEach(c=>{ (commentsByPost[c.post_id]=commentsByPost[c.post_id]||[]).push(c); });
@@ -4024,7 +4028,7 @@ export default function App() {
     const isMine=user?.id&&row.user_id===user.id;
     const expired=row.expires_at&&Date.parse(row.expires_at)<=Date.now();
     if((row.moderation_status!=="approved"&&!isMine)||expired){ setDeepPost(null); setDeepPostState("gone"); return; }
-    const {data:prof}=await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").eq("id",row.user_id).maybeSingle();
+    const {data:prof}=await supabase.from("profiles").select("id,username,display_name,avatar_url").eq("id",row.user_id).maybeSingle();
     const profilesById=prof?{[prof.id]:prof}:{};
     const {data:cmts}=await supabase.from("comments").select("*").eq("post_id",row.id).order("created_at",{ascending:true});
     const {data:likes}=await supabase.from("post_likes").select("post_id,user_id").eq("post_id",row.id);
@@ -4232,6 +4236,7 @@ export default function App() {
     // Weather snapshot at posting time, never blocks the post: if the
     // fetch fails or there is no location, the post saves without it.
     const noLocation = p.locZone==="none";
+    const storedCoords = noLocation||!loc ? {lat:null,lng:null} : (p.locZone==="exact" ? {lat:loc.lat,lng:loc.lng} : blurCoords(loc.lat,loc.lng));
     const weather = (!noLocation&&loc) ? await fetchWeather(loc.lat,loc.lng) : null;
     let dbId = Date.now();
     if(supabase && user?.id){
@@ -4240,7 +4245,7 @@ export default function App() {
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
         reach_km: reachKm === Infinity ? 20000 : reachKm,
-        lat: noLocation?null:(loc?.lat ?? null), lng: noLocation?null:(loc?.lng ?? null),
+        lat: storedCoords.lat, lng: storedCoords.lng,
         weather_temp: weather?.temp ?? null, weather_code: weather?.code ?? null, weather_is_day: weather?.isDay ?? null,
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
@@ -4249,7 +4254,7 @@ export default function App() {
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
-    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:noLocation?null:(loc?.lat??null),lng:noLocation?null:(loc?.lng??null),dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: (!noLocation&&loc) ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
+    setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:storedCoords.lat,lng:storedCoords.lng,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: (!noLocation&&loc) ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
     // Automatic content check (server-side, Sightengine): the post starts
     // hidden (pending) and only goes live when the check clears it.
     if(savedInDb){
@@ -4283,7 +4288,8 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("username,display_name,name_changes,bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen,age_confirmed_at,terms_version").eq("id",id).maybeSingle();
+    let {data}=await supabase.rpc("my_profile");
+    if(!data){ const fallback=await supabase.from("profiles").select("username,display_name,name_changes,bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen,age_confirmed_at,terms_version").eq("id",id).maybeSingle(); data=fallback.data; }
     if(data){
       try{
         const pending=JSON.parse(localStorage.getItem("shareme_age_confirmation_pending")||"null");
@@ -4377,7 +4383,7 @@ export default function App() {
     if(error||!row){ if(error) console.error("fetch fresh post",error); return null; }
     const {data:cmts}=await supabase.from("comments").select("*").eq("post_id",row.id).order("created_at",{ascending:true});
     const profileIds=[...new Set([row.user_id,...(cmts||[]).map(c=>c.user_id)])];
-    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,avatar_url,last_lat,last_lng").in("id",profileIds);
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",profileIds);
     const profilesById=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
     const {data:likes}=await supabase.from("post_likes").select("post_id,user_id").eq("post_id",row.id);
     const commentLikesById=await fetchCommentLikes((cmts||[]).map(c=>c.id));
@@ -4434,15 +4440,14 @@ export default function App() {
       const since=new Date(Date.now()-24*3600*1000).toISOString();
       const {data:recent}=await supabase.from("notifications").select("user_id").eq("actor_id",user.id).eq("type","nearby_post").gte("created_at",since);
       const alreadyNotified=new Set((recent||[]).map(r=>r.user_id));
-      const {data:profs}=await supabase.from("profiles").select("id,last_lat,last_lng,last_seen").not("last_lat","is",null).not("last_lng","is",null).limit(500);
+      const {data:profs}=await supabase.rpc("nearby_users",{p_lat:lat,p_lng:lng,p_radius_km:0.5});
       const now=Date.now();
       const recipients=(profs||[]).filter(pr=>{
         if(pr.id===user.id) return false;
         if(alreadyNotified.has(pr.id)) return false;
         if(blockedIds&&blockedIds.has(pr.id)) return false;
         if(pr.last_seen&&now-Date.parse(pr.last_seen)>24*3600*1000) return false;
-        const d=haversineKm(lat,lng,pr.last_lat,pr.last_lng);
-        return d!=null&&d<=0.5;
+        return pr.dist_km!=null&&pr.dist_km<=0.5;
       }).slice(0,50);
       if(!recipients.length) return;
       const catLabel=(CATS.find(c=>c.id===cat)?.l)||"help";
@@ -4502,7 +4507,7 @@ export default function App() {
     setExportState("Preparing your download…");
     try{
       const [prof,myPosts,myComments,myLikes,myMessages,myNotifs,myReports,mySubs]=await Promise.all([
-        supabase.from("profiles").select("*").eq("id",user.id).maybeSingle(),
+        supabase.rpc("my_profile").then(async r=>r.data?{data:r.data}:await supabase.from("profiles").select("*").eq("id",user.id).maybeSingle()),
         supabase.from("posts").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("comments").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("post_likes").select("*").eq("user_id",user.id),
@@ -4539,7 +4544,9 @@ export default function App() {
     (data||[]).forEach(m=>{ const other=m.sender_id===user.id?m.receiver_id:m.sender_id; (byOther[other]=byOther[other]||[]).push(m); });
     const otherIds=Object.keys(byOther);
     if(!otherIds.length){ setConvos([]); return; }
-    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_lat,last_lng,last_seen,avatar_url").in("id",otherIds);
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_seen,avatar_url").in("id",otherIds);
+    const {data:nearby}=loc?await supabase.rpc("nearby_users",{p_lat:loc.lat,p_lng:loc.lng,p_radius_km:20000}):{data:[]};
+    const nearbyById=Object.fromEntries((nearby||[]).map(r=>[r.id,r]));
     const byId=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
     // Per-chat read times from the database, so unread survives a reload.
     // No row for a chat means it was never opened: every incoming message counts.
@@ -4552,7 +4559,7 @@ export default function App() {
       // Unknown distance is null, never 0: a missing location on either
       // side used to default to 0 km, which read as in range.
       let dist=null;
-      if(pr?.last_lat!=null&&pr?.last_lng!=null&&loc) dist=haversineKm(loc.lat,loc.lng,pr.last_lat,pr.last_lng);
+      if(nearbyById[oid]?.dist_km!=null) dist=nearbyById[oid].dist_km;
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
       const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,online:isOnlineRecent(pr?.last_seen),lastSeen:pr?.last_seen||null,dist};
@@ -4564,7 +4571,7 @@ export default function App() {
   // Poll for new messages and alerts so they appear without a refresh.
   useEffect(()=>{
     if(!authed) return;
-    const iv=setInterval(()=>{ loadPosts(); loadMyHistory(); loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },15000);
+    const iv=setInterval(()=>{ if(document.visibilityState!=="visible") return; loadPosts(); loadMyHistory(); loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },15000);
     return ()=>clearInterval(iv);
   },[authed]);
   // Poll the open DM thread so incoming messages appear without refresh.
@@ -4573,6 +4580,7 @@ export default function App() {
     const otherId=activeChat.data.with.id;
     const convoId=activeChat.data.id;
     const iv=setInterval(async()=>{
+      if(document.visibilityState!=="visible") return;
       const msgs=await loadMessagesFor(otherId);
       if(!msgs.length) return;
       setConvos(cs=>cs.map(c=>c.id===convoId?{...c,msgs}:c));
@@ -4694,10 +4702,10 @@ export default function App() {
     // Optimistic: show it at once, then save it and swap in the real id.
     const tmpId="g"+Date.now();
     const g={id:tmpId,name,emoji,desc,owner:myName,ownerAv:user.name.slice(0,2).toUpperCase(),ownerId:user?.id,
-      lat:loc?.lat??null,lng:loc?.lng??null,dist:null,members:1,maxMembers:maxM,msgs:[],active:true,createdAt:Date.now(),graceUntil:null,isMember:true};
+      ...blurCoords(loc?.lat??null,loc?.lng??null),dist:null,members:1,maxMembers:maxM,msgs:[],active:true,createdAt:Date.now(),graceUntil:null,isMember:true};
     setGroups(gs=>[g,...gs]);
     if(!supabase||!user?.id) return;
-    const {data,error}=await supabase.from("groups").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null,max_members:maxM===Infinity?null:maxM}).select("id").single();
+    const {data,error}=await supabase.from("groups").insert({name,emoji,description:desc,owner_id:user.id,...blurCoords(loc?.lat??null,loc?.lng??null),max_members:maxM===Infinity?null:maxM}).select("id").single();
     if(error||!data){ console.error("create group",error); setGroups(gs=>gs.filter(x=>x.id!==tmpId)); return; }
     await supabase.from("group_members").insert({group_id:data.id,user_id:user.id});
     setGroups(gs=>gs.map(x=>x.id===tmpId?{...x,id:data.id}:x));
@@ -4852,11 +4860,11 @@ export default function App() {
     // Optimistic: show it at once, then save it and swap in the real id.
     const tmpId="ch"+Date.now();
     const ch={id:tmpId,name,emoji,desc,owner:myName,ownerAv:user.name.slice(0,2).toUpperCase(),ownerId:user?.id,
-      lat:loc?.lat??null,lng:loc?.lng??null,dist:null,followers:1,following:true,verified:false,
+      ...blurCoords(loc?.lat??null,loc?.lng??null),dist:null,followers:1,following:true,verified:false,
       lastPost:{text:"No broadcasts yet",time:""},msgs:[],active:true,createdAt:Date.now(),isOwner:true};
     setChannels(cs=>[ch,...cs]);
     if(!supabase||!user?.id) return;
-    const {data,error}=await supabase.from("channels").insert({name,emoji,description:desc,owner_id:user.id,lat:loc?.lat??null,lng:loc?.lng??null}).select("id").single();
+    const {data,error}=await supabase.from("channels").insert({name,emoji,description:desc,owner_id:user.id,...blurCoords(loc?.lat??null,loc?.lng??null)}).select("id").single();
     // Surface the real save error instead of failing silently: the channel
     // was disappearing with no message, so the cause was invisible.
     if(error||!data){ console.error("create channel",error); setChannels(cs=>cs.filter(x=>x.id!==tmpId)); showToast("Could not create the channel: "+(error?.message||"please try again.")); return; }
