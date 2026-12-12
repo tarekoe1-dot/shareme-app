@@ -330,6 +330,20 @@ function GS() {
   );
 }
 
+async function processImageFile(file,maxDim=1600){
+  if(!file||!file.type?.startsWith("image/")) throw new Error("not image");
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;});
+    const scale=Math.min(1,maxDim/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+    // Re-encoding strips EXIF, including embedded GPS location.
+    return canvas.toDataURL("image/jpeg",0.82);
+  }finally{URL.revokeObjectURL(url);}
+}
 // ─── MINI COMPONENTS ─────────────────────────────────────────
 const Spin = ({color="#fff",size=16}) => <div style={{width:size,height:size,border:`2px solid transparent`,borderTop:`2px solid ${color}`,borderRadius:"50%",animation:"sp .7s linear infinite",flexShrink:0}}/>;
 
@@ -1548,12 +1562,10 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   const nextTier=TIERS[TI[tier]+1];
   const showDurNudge=catMaxDur>tierMax&&tierMax!==Infinity&&nextTier&&nextTier.maxDur>tierMax;
 
-  const handleFile=e=>{
+  const handleFile=async e=>{
     const f=e.target.files[0];
     if(!f)return;
-    const reader=new FileReader();
-    reader.onload=ev=>setImgSrc(ev.target.result);
-    reader.readAsDataURL(f);
+    try{ setImgSrc(await processImageFile(f,1600)); }catch(err){ setLinkErr("That photo could not be read. Please choose another image."); }
   };
 
   const submit=()=>{
@@ -2128,7 +2140,9 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
     setUploadingAvatar(true); setAvatarError(null);
     try{
       const path=user.id+"/"+Date.now()+".jpg";
-      const {error:upErr}=await supabase.storage.from("avatars").upload(path,file,{contentType:file.type||"image/jpeg"});
+      const processed=await processImageFile(file,512);
+      const blob=await (await fetch(processed)).blob();
+      const {error:upErr}=await supabase.storage.from("avatars").upload(path,blob,{contentType:"image/jpeg"});
       if(upErr) throw upErr;
       const url=supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
       const {data:mod,error:modErr}=await supabase.functions.invoke("moderate-post",{body:{avatar_url:url}});
@@ -3727,6 +3741,8 @@ function BroadcastSettingsScreen({bprefs,onUpdate,onBack,tier}) {
 // ─── APP ──────────────────────────────────────────────────────
 export default function App() {
   const [authed,setAuthed]=useState(false);
+  const [online,setOnline]=useState(()=>typeof navigator==="undefined"?true:navigator.onLine);
+  useEffect(()=>{const on=()=>setOnline(true),off=()=>setOnline(false);window.addEventListener("online",on);window.addEventListener("offline",off);return()=>{window.removeEventListener("online",on);window.removeEventListener("offline",off);};},[]);
   const [authReady,setAuthReady]=useState(false); // true once the stored session (if any) has been checked
   const [user,setUser]=useState(null);
   const [tab,setTab]=useState("feed");
@@ -4920,6 +4936,7 @@ export default function App() {
   return (
     <>
       <GS/>
+      {!online&&<div role="status" style={{position:"fixed",top:0,left:0,right:0,zIndex:400,background:"#7a2d12",color:"#fff",textAlign:"center",padding:"8px 12px",fontSize:12,fontWeight:700}}>You are offline. ShareMe will reconnect when your connection returns.</div>}
       <div style={{minHeight:"100dvh",background:C.bg,maxWidth:480,margin:"0 auto",display:"flex",flexDirection:"column"}}>
         {upConf&&<div style={{position:"fixed",top:14,left:"50%",transform:"translateX(-50%)",zIndex:300,background:gT(upConf).cs,border:`1px solid ${gT(upConf).color}`,borderRadius:10,padding:"8px 14px",display:"flex",alignItems:"center",gap:7,boxShadow:`0 8px 22px ${gT(upConf).color}44`,animation:"fU .4s ease both",whiteSpace:"nowrap"}}>
           <span style={{fontSize:14}}>{gT(upConf).icon}</span>
