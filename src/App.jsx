@@ -540,7 +540,7 @@ function LikersModal({post,onClose,userId}) {
   );
 }
 
-function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers}) {
+function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers,onLikeComment}) {
   const [liked,setLiked]=useState(p.likedByMe||false);
   const [txt,setTxt]=useState("");
   const [report,setReport]=useState(false);
@@ -702,6 +702,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
                   {" "}<span style={{color:C.muted,fontWeight:400}}>{c.time}</span>
                 </div>
                 <p style={{fontSize:13,lineHeight:1.5}}>{c.text}</p>
+                <button onClick={e=>{e.stopPropagation();onLikeComment&&onLikeComment(p.id,c.id,!c.likedByMe);}} aria-label={c.likedByMe?"Unlike comment":"Like comment"} style={{background:"none",border:"none",cursor:"pointer",color:c.likedByMe?C.accent:C.muted,fontSize:12,padding:"4px 0 0",fontFamily:"DM Sans,sans-serif",display:"flex",alignItems:"center",gap:4}}>{c.likedByMe?"❤️":"🤍"} <span style={{fontWeight:600}}>{c.likes||0}</span></button>
                 {/* Delete — only on your own comments, two taps like post delete */}
                 {c.uid&&userId&&c.uid===userId&&(
                   confirmCommentDelete===c.id
@@ -984,6 +985,17 @@ async function fetchWeather(lat,lng){
   })();
   weatherCache.set(key,promise);
   return promise;
+}
+// Comment likes (12 Dec 2026): people can like comments, shown on the
+// comment itself, not in profile counters. Loads likes for a set of
+// comments as a map by comment id, empty if the table is not there yet.
+async function fetchCommentLikes(commentIds){
+  const byComment={};
+  if(!supabase||!commentIds?.length) return byComment;
+  const {data,error}=await supabase.from("comment_likes").select("comment_id,user_id").in("comment_id",commentIds);
+  if(error){ console.error("load comment likes",error); return byComment; }
+  (data||[]).forEach(l=>{ (byComment[l.comment_id]=byComment[l.comment_id]||[]).push(l); });
+  return byComment;
 }
 function WeatherBadge({post}){
   const snapshot=(post.weatherTemp!=null&&post.weatherCode!=null)
@@ -3599,7 +3611,7 @@ export default function App() {
 
   // ── Step 3: real posts from Supabase ────────────────────────
   const initials = name => (name || "U").slice(0, 2).toUpperCase();
-  const mapDbPost = (row, profilesById, commentsByPost, likesByPost) => {
+  const mapDbPost = (row, profilesById, commentsByPost, likesByPost, commentLikesById={}) => {
     const prof = profilesById[row.user_id];
     const uname = prof?.username || prof?.display_name || "user";
     // Where the post sits: its own coordinates, else where its author was
@@ -3628,7 +3640,7 @@ export default function App() {
       comments: (commentsByPost[row.id] || []).map(c => {
         const cp = profilesById[c.user_id];
         const cn = cp?.username || cp?.display_name || "user";
-        return {id: c.id, uid: c.user_id, user: cn, av: initials(cn), avatar: cp?.avatar_url || null, text: c.content, time: timeAgo(c.created_at), likes: 0};
+        return {id: c.id, uid: c.user_id, user: cn, av: initials(cn), avatar: cp?.avatar_url || null, text: c.content, time: timeAgo(c.created_at), likes: (commentLikesById[c.id]||[]).length, likedByMe: (commentLikesById[c.id]||[]).some(l=>l.user_id===user?.id)};
       }),
     };
   };
@@ -3653,7 +3665,8 @@ export default function App() {
       (cmts || []).forEach(c=>{ (commentsByPost[c.post_id] = commentsByPost[c.post_id] || []).push(c); });
       const likesByPost = {};
       (likes || []).forEach(l=>{ (likesByPost[l.post_id] = likesByPost[l.post_id] || []).push(l); });
-      if(!cancelled) { setPosts((rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost))); setPostsLoading(false); }
+      const commentLikesById = await fetchCommentLikes((cmts||[]).map(c=>c.id));
+      if(!cancelled) { setPosts((rows || []).map(r=>mapDbPost(r, profilesById, commentsByPost, likesByPost, commentLikesById))); setPostsLoading(false); }
     })();
     return ()=>{ cancelled = true; };
   },[authed]);
@@ -3683,7 +3696,8 @@ export default function App() {
       (cmtsOnMine||[]).forEach(c=>{ (commentsByPost[c.post_id]=commentsByPost[c.post_id]||[]).push(c); });
       const likesByPost={};
       (likesOnMine||[]).forEach(l=>{ (likesByPost[l.post_id]=likesByPost[l.post_id]||[]).push(l); });
-      const myPostsMapped=(myRows||[]).map(r=>mapDbPost(r,profilesById,commentsByPost,likesByPost));
+      const commentLikesById=await fetchCommentLikes((cmtsOnMine||[]).map(c=>c.id));
+      const myPostsMapped=(myRows||[]).map(r=>mapDbPost(r,profilesById,commentsByPost,likesByPost,commentLikesById));
       const postById=Object.fromEntries(myPostsMapped.map(p=>[p.id,p]));
       (commentPosts||[]).forEach(r=>{ if(!postById[r.id]) postById[r.id]={id:r.id,uid:r.user_id,content:r.content,link:r.link||undefined,type:r.type||"text",expiresAt:r.expires_at?Date.parse(r.expires_at):null,mod:r.moderation_status||"approved"}; });
       const myCommentsMapped=(myCmts||[]).map(c=>({id:c.id,postId:c.post_id,text:c.content,time:timeAgo(c.created_at),createdAt:c.created_at?Date.parse(c.created_at):Date.now(),post:postById[c.post_id]||null}));
@@ -3713,7 +3727,8 @@ export default function App() {
     const {data:likes}=await supabase.from("post_likes").select("post_id,user_id").eq("post_id",row.id);
     const commentsByPost={[row.id]:cmts||[]};
     const likesByPost={[row.id]:likes||[]};
-    setDeepPost(mapDbPost(row,profilesById,commentsByPost,likesByPost));
+    const commentLikesById=await fetchCommentLikes((cmts||[]).map(c=>c.id));
+    setDeepPost(mapDbPost(row,profilesById,commentsByPost,likesByPost,commentLikesById));
     setDeepPostState("ready");
   };
   useEffect(()=>{ if(deepPostId) loadDeepPost(); },[deepPostId]);
@@ -3833,6 +3848,20 @@ export default function App() {
     if(l) { const {error} = await supabase.from("post_likes").insert({post_id:id, user_id:user.id}); if(error) console.error("like", error);
       else { const post=posts.find(p=>p.id===id); if(post?.uid) notifyUser(post.uid,"like",id,`${user.name} liked your post`); } }
     else { const {error} = await supabase.from("post_likes").delete().eq("post_id", id).eq("user_id", user.id); if(error) console.error("unlike", error); }
+  };
+  // Like a comment: shown on the comment, not in profile counters.
+  const likeComment=async(postId,commentId,liked)=>{
+    if(!user?.id){ showToast("Sign in to like comments."); return; }
+    const apply=(post)=>post?.id===postId?{...post,comments:(post.comments||[]).map(c=>c.id===commentId?{...c,likes:Math.max(0,(c.likes||0)+(liked?1:-1)),likedByMe:liked}:c)}:post;
+    setPosts(ps=>ps.map(apply));
+    setDetail(prev=>prev?apply(prev):prev);
+    setDeepPost(prev=>prev?apply(prev):prev);
+    setMyHistory(h=>({...h,posts:h.posts.map(apply)}));
+    if(!supabase) return;
+    const {error}=liked
+      ? await supabase.from("comment_likes").insert({comment_id:commentId,user_id:user.id})
+      : await supabase.from("comment_likes").delete().eq("comment_id",commentId).eq("user_id",user.id);
+    if(error){ console.error("comment like",error); showToast("Could not save your comment like. Please try again."); }
   };
   const comment=async(pid,txt)=>{
     const uname = user.name.toLowerCase().replace(/ /g,"_");
@@ -4613,7 +4642,7 @@ export default function App() {
       {showCreate&&<CreateModal onPost={p=>{newPost(p);setSC(false);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
-      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor}/>}
+      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor} onLikeComment={likeComment}/>}
       {likersFor&&<LikersModal post={likersFor} userId={user?.id} onClose={()=>setLikersFor(null)}/>}
       {showModeration&&(
         <div className="mb" style={{position:"fixed",inset:0,zIndex:1200,background:C.bg,overflowY:"auto"}}>
