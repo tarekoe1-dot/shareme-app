@@ -1587,11 +1587,12 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
     // Post markers
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
     posts.forEach(post=>{
-      // Same rule as the feed: a post shows when the viewer is within the
-      // poster's reach. Posts with no location of their own sit where
-      // their author was last seen, so they still have a pin.
-      const reach=post.reachKm ?? zoneKm(post.locZone);
-      if((post.dist||0)>reach) return; // beyond the poster's reach
+      // Map shows ALL posts (12 Dec 2026, same decision as World):
+      // Angelina's post 913 km away showed in World but had no pin
+      // because the map still filtered by poster reach. Nearby feed
+      // stays reach-based, map pins do not. Rejected and expired
+      // posts still get no pin.
+      if(post.mod==="rejected"||(post.expiresAt&&post.expiresAt<=Date.now())) return;
       // Pin sits where the post was made, so it stays put when the viewer
       // moves. Posts with no location anywhere fall back to the viewer's
       // location plus the offset. "Area" posts get the small privacy
@@ -1639,6 +1640,12 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
 
   const t=gT(tier);
   const isReady=ready&&!!loc;
+  const seeAllPins=()=>{
+    const map=mapInst.current;
+    if(!map||!window.L) return;
+    const points=[[loc.lat,loc.lng],...markersRef.current.map(m=>{const ll=m.getLatLng();return [ll.lat,ll.lng];})];
+    if(points.length>1) map.fitBounds(window.L.latLngBounds(points),{padding:[40,40]});
+  };
   return (
     <div style={{position:"relative",height:"calc(100dvh - 125px)"}}>
       {!isReady&&<div style={{position:"absolute",inset:0,zIndex:20,background:C.bg,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:14}}>
@@ -1658,12 +1665,13 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
         )}
       </div>}
       <div ref={mapRef} style={{width:"100%",height:"100%"}}/>
+      {isReady&&<button type="button" onClick={seeAllPins} style={{position:"absolute",top:12,right:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(10px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"8px 12px",cursor:"pointer",color:C.text,fontSize:12,fontWeight:700,fontFamily:"DM Sans,sans-serif"}}>🌍 See all pins</button>}
       {isReady&&<div style={{position:"absolute",bottom:14,right:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(10px)",border:`1px solid ${t.color}55`,borderRadius:10,padding:"7px 12px",display:"flex",alignItems:"center",gap:7}}>
         <span style={{fontSize:13,color:t.color}}>{t.icon}</span>
         <span style={{fontSize:11,fontWeight:700,fontFamily:"Syne,sans-serif",color:t.color}}>{t.scope}</span>
       </div>}
       {isReady&&<div style={{position:"absolute",bottom:14,left:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(8px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"9px 12px"}}>
-        {[[C.green,"You"],[C.accent,"Visible post"],[C.muted,"Beyond radius"]].map(([col,l])=><div key={l} style={{display:"flex",alignItems:"center",gap:7,fontSize:11,color:C.muted,marginBottom:4}}><span style={{width:7,height:7,borderRadius:"50%",background:col,display:"inline-block",flexShrink:0}}/>{l}</div>)}
+        {[[C.green,"You"],[C.accent,"Post"]].map(([col,l])=><div key={l} style={{display:"flex",alignItems:"center",gap:7,fontSize:11,color:C.muted,marginBottom:4}}><span style={{width:7,height:7,borderRadius:"50%",background:col,display:"inline-block",flexShrink:0}}/>{l}</div>)}
         <div style={{borderTop:`1px solid ${C.border}`,marginTop:3,paddingTop:5,fontSize:10,color:C.gold}}>✦ Exact pins = Premium</div>
       </div>}
     </div>
