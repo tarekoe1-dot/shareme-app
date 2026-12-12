@@ -1150,7 +1150,12 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
     let cancelled=false;
     const timer=setTimeout(async()=>{
       const exact=q.replace(/([\\%_])/g,"\\$1");
-      const {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").ilike("username",exact).limit(1);
+      const exactSpaced=q.replace(/_/g," ").replace(/([\\%_])/g,"\\$1");
+      let {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").ilike("username",exact).limit(1);
+      if(!error&&(!data||data.length===0)&&exactSpaced!==exact){
+        const second=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").ilike("username",exactSpaced).limit(1);
+        data=second.data; error=second.error;
+      }
       if(cancelled) return;
       if(error){ console.error("people search",error); setPeopleResults([]); return; }
       setPeopleResults((data||[]).filter(pr=>!(blockedIds&&blockedIds.has(pr.id))));
