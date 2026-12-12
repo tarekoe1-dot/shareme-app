@@ -950,6 +950,20 @@ function instagramEmbed(raw){
   const embedType=type==="reels"?"reel":type;
   return {type:embedType,id,url:`https://www.instagram.com/${embedType}/${id}/embed/`};
 }
+// Netflix links (12 Dec 2026): Netflix does not allow playback in
+// other apps, so a Netflix link becomes a poster card with title and
+// description. Tapping it opens Netflix, which opens the Netflix app
+// on phones that have it. The card renders immediately, even before
+// the preview image arrives, so it never looks blank.
+function netflixLink(raw){
+  const u=safeHttpUrl(raw);
+  if(!u) return null;
+  const host=u.hostname.toLowerCase();
+  if(host!=="netflix.com"&&host!=="www.netflix.com") return null;
+  const seg=u.pathname.split("/").filter(Boolean);
+  const idx=seg.findIndex(x=>x==="title"||x==="watch");
+  return {id:idx>=0?seg[idx+1]||null:null};
+}
 // Dropbox / direct audio links (12 Dec 2026): a shared music file
 // plays inside ShareMe. Dropbox share links stream with raw=1.
 const AUDIO_EXT=/\.(mp3|wav|m4a|ogg|oga|flac|aac)$/i;
@@ -992,9 +1006,10 @@ function PostLink({link}){
   const soundcloud=soundcloudEmbed(link);
   const audio=audioLink(link);
   const instagram=instagramEmbed(link);
+  const netflix=netflixLink(link);
   const ytId=youTubeId(link);
   const needsResolve=!!(maps?.short||spotify?.short||soundcloud?.short);
-  const isGeneric=!!(link&&!maps&&!spotify&&!soundcloud&&!audio&&!instagram&&!ytId&&safeHttpUrl(link));
+  const isGeneric=!!(link&&!maps&&!spotify&&!soundcloud&&!audio&&!instagram&&!ytId&&safeHttpUrl(link)); // Netflix included: preview supplies poster/title
   useEffect(()=>{
     if(!needsResolve||!supabase) return;
     let cancelled=false;
@@ -1030,6 +1045,25 @@ function PostLink({link}){
           ? <iframe src={"https://w.soundcloud.com/player/?url="+encodeURIComponent(sc.url)+"&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false"} title="SoundCloud player" loading="lazy" allow="autoplay" style={{display:"block",width:"100%",height:166,border:"none"}}/>
           : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading SoundCloud player…</div>}
       </div>
+    );
+  }
+  if(netflix){
+    const cleanTitle=(preview?.title||"Netflix").replace(/^Watch\s+/i,"").replace(/\s*\|\s*Netflix.*$/i,"").trim()||"Netflix";
+    return (
+      <button onClick={e=>{e.stopPropagation();window.open(link,"_blank","noopener,noreferrer");}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:"#141414",border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+        {preview?.image
+          ? <img src={preview.image} alt={cleanTitle} loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:220,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>
+          : <span style={{display:"flex",alignItems:"center",justifyContent:"center",height:150,background:"linear-gradient(135deg,#1a0505,#141414)",color:"#e50914",fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:64}}>N</span>}
+        <span style={{display:"block",padding:"10px 12px 12px"}}>
+          <span style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={{color:"#e50914",fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18,lineHeight:1}}>N</span>
+            <span style={{flex:1,fontSize:14,fontWeight:700,lineHeight:1.35}}>{cleanTitle}</span>
+            <span style={{color:"#ff6b74",fontSize:11,fontWeight:700,flexShrink:0}}>Watch on Netflix ↗</span>
+          </span>
+          {preview?.description&&<span style={{display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden",fontSize:12,color:C.muted,lineHeight:1.5,marginTop:5}}>{preview.description}</span>}
+          {!preview&&<span style={{display:"block",fontSize:12,color:C.muted,marginTop:5}}>Loading Netflix poster…</span>}
+        </span>
+      </button>
     );
   }
   if(instagram){
@@ -1561,7 +1595,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
         {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
-        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube, Instagram, Spotify, SoundCloud and Dropbox music play inside ShareMe, Google Maps shows a map, other links show their title and image.</div>}
+        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube, Instagram, Spotify, SoundCloud and Dropbox music play inside ShareMe, Google Maps shows a map, Netflix shows its poster, other links show their title and image.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
