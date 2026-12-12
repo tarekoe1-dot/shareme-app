@@ -606,14 +606,17 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
           transition:translateY===0?"transform .3s cubic-bezier(.34,1.4,.64,1)":"none",
           willChange:"transform"}}>
 
-        {/* ── Pull handle + close button row ── */}
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 14px 4px",flexShrink:0}}>
-          {/* Close button — always visible, left side */}
-          <button onClick={onClose} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,width:34,height:34,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:C.muted,fontSize:18,flexShrink:0}}>←</button>
-          {/* Drag handle — centre */}
-          <div style={{width:36,height:4,borderRadius:2,background:C.border}}/>
-          {/* Report button — right side */}
-          <button onClick={e=>{e.stopPropagation();setReport(true);}} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:10,padding:"6px 10px",cursor:"pointer",color:C.muted,fontSize:11,display:"flex",alignItems:"center",gap:4}}>⚑ Report</button>
+        {/* ── Pull handle + close button row ──
+            Sticky (12 Dec 2026): when a post is open and you scroll,
+            Back and X must always stay visible. Before, this row
+            scrolled away with the content. */}
+        <div style={{position:"sticky",top:0,zIndex:20,background:C.card,display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"calc(10px + env(safe-area-inset-top, 0px)) 14px 8px",flexShrink:0,borderBottom:`1px solid ${C.border}`,borderRadius:"22px 22px 0 0"}}>
+          <button onClick={onClose} aria-label="Back" style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,height:36,padding:"0 12px",display:"flex",alignItems:"center",gap:6,cursor:"pointer",color:C.text,fontSize:13,fontWeight:700,fontFamily:"DM Sans,sans-serif",flexShrink:0}}>← Back</button>
+          <div style={{width:36,height:4,borderRadius:2,background:C.border,flexShrink:0}}/>
+          <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+            <button onClick={e=>{e.stopPropagation();setReport(true);}} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:10,padding:"8px 10px",cursor:"pointer",color:C.muted,fontSize:11,display:"flex",alignItems:"center",gap:4}}>⚑ Report</button>
+            <button onClick={onClose} aria-label="Close" style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,width:36,height:36,display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",color:C.text,fontSize:16,fontWeight:700,flexShrink:0}}>✕</button>
+          </div>
         </div>
 
         {/* Header */}
