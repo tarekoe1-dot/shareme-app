@@ -807,26 +807,62 @@ function googleMapsPlace(raw){
   return {short:false,name,lat,lng,query};
 }
 
+// Spotify links (12 Dec 2026): a Spotify track, album, playlist,
+// episode or show becomes an embedded player, like YouTube. A short
+// spotify.link share link hides the item behind a redirect, so it is
+// resolved server-side the same way as a Maps short link.
+const SPOTIFY_TYPES=new Set(["track","album","playlist","episode","show","artist"]);
+const SPOTIFY_SHORT_HOSTS=new Set(["spotify.link","spoti.fi"]);
+function spotifyEmbed(raw){
+  const u=safeHttpUrl(raw);
+  if(!u) return null;
+  const host=u.hostname.toLowerCase();
+  if(SPOTIFY_SHORT_HOSTS.has(host)) return {short:true,type:null,id:null};
+  if(host!=="open.spotify.com"&&host!=="play.spotify.com") return null;
+  const seg=u.pathname.split("/").filter(Boolean);
+  const start=seg[0]&&seg[0].startsWith("intl-")?1:0;
+  const type=seg[start], id=seg[start+1];
+  if(!SPOTIFY_TYPES.has(type)||!id||!/^[A-Za-z0-9]{10,30}$/.test(id)) return null;
+  return {short:false,type,id};
+}
+
 // Renders a post link: a YouTube URL becomes an embedded player, a
-// Google Maps URL becomes a map preview, any other http(s) link becomes
-// a row showing its real hostname. Tapping a non-YouTube, non-Maps link
-// asks first, so a misleading link never opens by accident. Owns its own
-// confirmation state, so the feed cards, the detail view and the public
-// preview all share the same behaviour.
+// Google Maps URL becomes a map preview, a Spotify URL becomes an
+// embedded player, any other http(s) link becomes a row showing its
+// real hostname. Tapping another link asks first, so a misleading link
+// never opens by accident. Owns its own confirmation state, so the
+// feed cards, the detail view and the public preview all share the
+// same behaviour.
 function PostLink({link}){
   const [confirm,setConfirm]=useState(false);
-  const [resolved,setResolved]=useState(null);
+  const [resolvedUrl,setResolvedUrl]=useState(null);
   const maps=googleMapsPlace(link);
+  const spotify=spotifyEmbed(link);
+  const needsResolve=!!(maps?.short||spotify?.short);
   useEffect(()=>{
-    if(!maps?.short||!supabase) return;
+    if(!needsResolve||!supabase) return;
     let cancelled=false;
     supabase.functions.invoke("moderate-post",{body:{resolve_url:link}})
-      .then(({data})=>{ if(!cancelled&&data?.final_url) setResolved(googleMapsPlace(data.final_url)); })
-      .catch(e=>console.error("resolve maps link",e));
+      .then(({data})=>{ if(!cancelled&&data?.final_url) setResolvedUrl(data.final_url); })
+      .catch(e=>console.error("resolve short link",e));
     return ()=>{cancelled=true;};
   },[link]);
   if(!link) return null;
-  const place=maps?.short?resolved:maps;
+  const place=maps?.short?(resolvedUrl?googleMapsPlace(resolvedUrl):null):maps;
+  const spot=spotify?.short?(resolvedUrl?spotifyEmbed(resolvedUrl):null):spotify;
+  if(spotify&&(spot?.id||spotify.short)){
+    return (
+      <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#121212"}}>
+        <button onClick={e=>{e.stopPropagation();window.open(link,"_blank","noopener,noreferrer");}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+          <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>🎵 Spotify{spot?.type?" "+spot.type:""}</span>
+          <span style={{color:"#1ed760",fontSize:11,fontWeight:700,flexShrink:0}}>Open in Spotify ↗</span>
+        </button>
+        {spot?.id
+          ? <iframe src={"https://open.spotify.com/embed/"+spot.type+"/"+spot.id} title="Spotify player" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" style={{display:"block",width:"100%",height:spot.type==="track"||spot.type==="episode"?152:352,border:"none"}}/>
+          : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading Spotify player…</div>}
+      </div>
+    );
+  }
   if(maps&&(place?.query||maps.short)){
     const label=place?.name||"Google Maps place";
     return (
@@ -1246,7 +1282,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
         {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
-        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>YouTube links play inside ShareMe, Google Maps links show a map preview, other links ask before opening.</div>}
+        {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>YouTube and Spotify links play inside ShareMe, Google Maps links show a map preview, other links ask before opening.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
 
@@ -3404,7 +3440,7 @@ export default function App() {
     setPosts(INIT_POSTS); setPostsLoading(true);
     setConvos(INIT_CONVOS); setGroups(INIT_GROUPS); setChannels(INIT_CHANNELS); setBlockedIds(new Set());
     setNotifs([]); setUnread(0); setMsgUnread(0);
-    setNearby([]); setLoc(null); setLocationError(false);
+    setNearby([]); setLoc(null); setLocIsLastKnown(false); setLocationError(null);
     setDetail(null); setLikersFor(null); setViewingProfile(null);
     deepOpenedRef.current=false; // a later sign-in may land on the linked post again
     setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false); setShowCreateChannel(false);
@@ -3812,7 +3848,7 @@ export default function App() {
   const loadProfile=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url").eq("id",id).maybeSingle();
+    const {data}=await supabase.from("profiles").select("bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen").eq("id",id).maybeSingle();
     if(data){
       setProfile(data);
       setPrivacySettings({
@@ -3823,6 +3859,15 @@ export default function App() {
       setMyStatus(!!data.free_to_chat);
     }
   };
+  // Last known place from my own profile (12 Dec 2026): if this
+  // browser has no stored location and permission is off, distances
+  // can still show from where I was last seen, instead of all
+  // Unknown. A fresh GPS fix replaces it as soon as it arrives.
+  useEffect(()=>{
+    if(loc||!profile||profile.last_lat==null||profile.last_lng==null) return;
+    setLoc({lat:profile.last_lat,lng:profile.last_lng});
+    setLocIsLastKnown(true);
+  },[profile,loc]);
   const savePrivacySettings=async(next)=>{
     setPrivacySettings(next); setMyStatus(next.freeToChat);
     if(!supabase||!user?.id)return;
