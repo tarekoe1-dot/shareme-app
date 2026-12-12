@@ -739,7 +739,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
           <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0",borderTop:`1px solid ${C.border}`,flexWrap:"wrap",alignItems:"center"}}>
             {isMine
               ?<span onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(p);}} title="See who viewed your post" style={{fontSize:12,color:C.blue,cursor:"pointer",fontWeight:600}}>👁 {p.views} ›</span>
-              :<span style={{fontSize:12,color:C.muted}}>👁 {p.views}</span>}
+               :null}
             <span onClick={()=>onShowLikers&&onShowLikers(p)} style={{fontSize:12,color:C.muted,cursor:"pointer"}}>❤️ {p.likes}</span>
             <span style={{fontSize:12,color:C.muted}}>💬 {p.comments?.length||0}</span>
             <WeatherBadge post={p}/>
@@ -1276,7 +1276,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         {userId&&post.uid===userId
           ?<button onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(post);}} title="See who viewed your post" style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:11,fontWeight:600,padding:0,fontFamily:"DM Sans,sans-serif"}}>👁 {post.views} ›</button>
-          :<span style={{color:C.muted,fontSize:11}}>👁 {post.views}</span>}
+           :null}
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
@@ -1487,7 +1487,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
         <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         {userId&&post.uid===userId
           ?<button onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(post);}} title="See who viewed your post" style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:11,fontWeight:600,padding:0,fontFamily:"DM Sans,sans-serif"}}>👁 {post.views?.toLocaleString()} ›</button>
-          :<span style={{color:C.muted,fontSize:11}}>👁 {post.views?.toLocaleString()}</span>}
+           :null}
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
@@ -2915,7 +2915,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
                     <div style={{display:"flex",gap:12,alignItems:"center"}}>
                       <span style={{fontSize:11,color:C.muted}}>❤️ {p.likes}</span>
                       <span style={{fontSize:11,color:C.muted}}>💬 {p.comments?.length||0}</span>
-                      <span style={{fontSize:11,color:C.muted}}>👁 {p.views}</span>
+                      {isMe&&<span style={{fontSize:11,color:C.muted}}>👁 {p.views}</span>}
                       <CatBadge id={p.cat}/>
                       {(()=>{const exp=p.expiresAt?fmtExpiry(p.expiresAt):null;if(!exp||exp.expired)return null;return <span style={{marginLeft:"auto",fontSize:10,color:exp.color,fontWeight:600}}>⏱ {exp.label}</span>;})()}
                     </div>
