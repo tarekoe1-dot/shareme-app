@@ -1950,7 +1950,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const [avatarUrl,setAvatarUrl]=useState(null);
   const [uploadingAvatar,setUploadingAvatar]=useState(false);
   const [avatarError,setAvatarError]=useState(null);
-  const [showPhotoChoice,setShowPhotoChoice]=useState(false);
   const avatarInput=useRef(null);
   useEffect(()=>{ if(!profile) return; setNickname(profile.username||""); setBio(profile.bio||""); setWebsite(profile.website||""); setInstagram(profile.instagram||""); setTwitter(profile.twitter||""); setFacebook(profile.facebook||""); setAvatarUrl(profile.avatar_url||null); },[profile]);
   // Profile photo: upload to the avatars bucket, save the public URL on
@@ -2104,14 +2103,14 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
           <div style={{flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",gap:5}}>
             <div style={{position:"relative",width:66,height:66}}>
               <Av av={user.name.slice(0,2).toUpperCase()} avatar={avatarUrl} style={{width:66,height:66,borderRadius:18,background:`linear-gradient(135deg,${t.color},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:700,fontFamily:"Syne,sans-serif",boxShadow:`0 4px 18px ${t.color}55`}}/>
-              <button onClick={()=>setShowPhotoChoice(true)} disabled={uploadingAvatar} title="Change photo" style={{position:"absolute",bottom:-4,right:-4,width:24,height:24,borderRadius:"50%",background:C.surface,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>📷</button>
+              <button onClick={()=>avatarInput.current?.click()} disabled={uploadingAvatar} title="Change photo" style={{position:"absolute",bottom:-4,right:-4,width:24,height:24,borderRadius:"50%",background:C.surface,border:`1px solid ${C.border}`,cursor:"pointer",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>📷</button>
               <input ref={avatarInput} type="file" accept="image/*" onChange={changeAvatar} style={{display:"none"}}/>
             </div>
             {uploadingAvatar
               ?<span style={{fontSize:10,color:C.muted}}>Uploading…</span>
               :avatarUrl
                 ?<button onClick={removeAvatar} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Remove photo</button>
-                :<button onClick={()=>setShowPhotoChoice(true)} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Add photo</button>}
+                :<button onClick={()=>avatarInput.current?.click()} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>Add photo</button>}
             {avatarError&&<div style={{fontSize:10,color:"#ff8fa0",maxWidth:66,textAlign:"center"}}>{avatarError}</div>}
           </div>
           <div style={{flex:1}}>
@@ -2232,24 +2231,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             {deleteError&&<div style={{fontSize:11,color:"#ff8fa0",marginTop:10,lineHeight:1.5}}>{deleteError}</div>}
           </div>}
       </div>
-      {/* Photo access choice: limited or full. ShareMe only ever
-          receives the one photo you choose, your phone controls the
-          actual library permission in its own picker. */}
-      {showPhotoChoice&&<div onClick={()=>setShowPhotoChoice(false)} style={{position:"fixed",inset:0,zIndex:1300,background:"rgba(0,0,0,.75)",backdropFilter:"blur(4px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-        <div onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28}}>
-          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:16,marginBottom:6}}>Profile photo access</div>
-          <div style={{fontSize:12,color:C.muted,lineHeight:1.6,marginBottom:14}}>Choose how much access to give. ShareMe only receives the one photo you pick, never your whole library. Your phone may also ask in its own photo picker, there you can allow limited access to selected photos only, or full access.</div>
-          <button onClick={()=>{setShowPhotoChoice(false);avatarInput.current?.click();}} style={{width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.teal}`,borderRadius:11,padding:"12px 14px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",marginBottom:9}}>
-            <span style={{display:"block",fontSize:13,fontWeight:700}}>🔒 Limited access, choose one photo</span>
-            <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>Recommended. Pick a single photo for your profile.</span>
-          </button>
-          <button onClick={()=>{setShowPhotoChoice(false);avatarInput.current?.click();}} style={{width:"100%",textAlign:"left",background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",marginBottom:9}}>
-            <span style={{display:"block",fontSize:13,fontWeight:700}}>🖼️ Full access, browse all photos</span>
-            <span style={{display:"block",fontSize:11,color:C.muted,marginTop:3}}>Browse your library in the picker. ShareMe still only receives the photo you choose.</span>
-          </button>
-          <button onClick={()=>setShowPhotoChoice(false)} style={{width:"100%",background:"none",border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Cancel</button>
-        </div>
-      </div>}
     </div>
   );
 }
