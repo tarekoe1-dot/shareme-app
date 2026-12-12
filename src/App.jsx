@@ -301,8 +301,7 @@ const MOCK_BROADCASTS = []; // Real data comes from Supabase in step 2 — no de
 function GS() {
   return (
     <style>{`
-      @import url('https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500&display=swap');
-      @import url('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
+      /* Fonts and Leaflet CSS are bundled locally. No Google Fonts or unpkg request, so visitor IP is not sent to those services. */
       * { box-sizing:border-box; margin:0; padding:0; }
       body { background:${C.bg}; color:${C.text}; font-family:'DM Sans',sans-serif; overflow-x:hidden; touch-action:manipulation; }
       ::-webkit-scrollbar { width:3px; }
@@ -1754,10 +1753,9 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
 
   useEffect(()=>{
     if(window.L){setReady(true);return;}
-    const s=document.createElement("script");
-    s.src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    s.onload=()=>setReady(true);
-    document.head.appendChild(s);
+    let alive=true;
+    import("leaflet").then(mod=>{window.L=mod.default||mod;if(alive)setReady(true);}).catch(()=>{if(alive)setReady(false);});
+    return()=>{alive=false;};
   },[]);
 
   useEffect(()=>{
