@@ -1140,15 +1140,17 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
   const [search,setSearch]=useState("");
   const [peopleResults,setPeopleResults]=useState([]);
   const t=gT(tier);
-  // People search (12 Dec 2026): the search bar also finds people by
-  // nickname (username) or name (display name), not only posts.
+  // People search (12 Dec 2026, security rule from Tareq): exact
+  // nickname only, no options or suggestions are ever shown. Partial
+  // typing reveals nobody, so the user list cannot be browsed. Only a
+  // full exact nickname match shows that one person.
   useEffect(()=>{
     const q=search.trim().replace(/^@/,"");
-    if(q.length<2||!supabase){ setPeopleResults([]); return; }
+    if(q.length<3||!supabase){ setPeopleResults([]); return; }
     let cancelled=false;
     const timer=setTimeout(async()=>{
-      const safe=q.replace(/[%_,()]/g," ");
-      const {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").or(`username.ilike.%${safe}%,display_name.ilike.%${safe}%`).limit(10);
+      const exact=q.replace(/([\\%_])/g,"\\$1");
+      const {data,error}=await supabase.from("profiles").select("id,username,display_name,avatar_url,bio").ilike("username",exact).limit(1);
       if(cancelled) return;
       if(error){ console.error("people search",error); setPeopleResults([]); return; }
       setPeopleResults((data||[]).filter(pr=>!(blockedIds&&blockedIds.has(pr.id))));
@@ -1252,7 +1254,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
       {/* Search + category filters */}
       <div style={{padding:"0 13px 10px"}}>
-        <Inp placeholder="🔍 Search posts, people, @nickname…" value={search} onChange={e=>setSearch(e.target.value)} style={{marginBottom:10}}/>
+        <Inp placeholder="🔍 Search posts, #tags, exact @nickname…" value={search} onChange={e=>setSearch(e.target.value)} style={{marginBottom:10}}/>
         {peopleResults.length>0&&<div style={{marginBottom:10,background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"8px 10px"}}>
           <div style={{fontSize:11,color:C.muted,fontWeight:700,marginBottom:4}}>PEOPLE</div>
           {peopleResults.map(pr=>{
