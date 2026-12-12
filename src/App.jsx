@@ -1000,6 +1000,17 @@ const linkPreviewCache=new Map();
 // link never opens by accident. Owns its own confirmation state, so
 // the feed cards, the detail view and the public preview all share
 // the same behaviour.
+function openExternal(url){
+  const w=window.open(url,"_blank");
+  if(!w)return;
+  try{w.opener=null;}catch(e){}
+  const closeIfBlank=()=>{try{if(!w.closed&&(!w.location.href||w.location.href==="about:blank"))w.close();}catch(e){}};
+  [1500,3500,7000].forEach(ms=>setTimeout(closeIfBlank,ms));
+  const onReturn=()=>{if(document.visibilityState==="visible")setTimeout(closeIfBlank,400);};
+  document.addEventListener("visibilitychange",onReturn);
+  window.addEventListener("focus",onReturn);
+  setTimeout(()=>{document.removeEventListener("visibilitychange",onReturn);window.removeEventListener("focus",onReturn);},120000);
+}
 function PostLink({link}){
   const [confirm,setConfirm]=useState(false);
   const [resolvedUrl,setResolvedUrl]=useState(null);
@@ -1040,7 +1051,7 @@ function PostLink({link}){
   if(soundcloud&&(sc?.url||soundcloud.short)){
     return (
       <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#1a1a1a"}}>
-        <button onClick={e=>{e.stopPropagation();window.location.assign(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+        <button onClick={e=>{e.stopPropagation();openExternal(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
           <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>☁️ SoundCloud</span>
           <span style={{color:"#ff5500",fontSize:11,fontWeight:700,flexShrink:0}}>Open in SoundCloud ↗</span>
         </button>
@@ -1053,7 +1064,7 @@ function PostLink({link}){
   if(netflix){
     const cleanTitle=(preview?.title||"Netflix").replace(/^(Watch|\u0394\u03b5\u03af\u03c4\u03b5\s+\u03c4\u03bf)\s+/i,"").replace(/\s*\|\s*Netflix.*$/i,"").replace(/^[^\p{L}\p{N}]+/u,"").replace(/[^\p{L}\p{N}]+$/u,"").trim()||"Netflix";
     return (
-      <button onClick={e=>{e.stopPropagation();window.location.assign(link);}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:"#141414",border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+      <button onClick={e=>{e.stopPropagation();openExternal(link);}} style={{display:"block",width:"100%",marginTop:7,padding:0,background:"#141414",border:`1px solid ${C.border}`,borderRadius:11,overflow:"hidden",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
         {(preview?.image_data||preview?.image)
           ? <img src={preview.image_data||preview.image} alt={cleanTitle} loading="lazy" referrerPolicy="no-referrer" style={{display:"block",width:"100%",maxHeight:220,objectFit:"cover"}} onError={e=>{e.currentTarget.style.display="none";}}/>
           : <span style={{display:"flex",alignItems:"center",justifyContent:"center",height:150,background:"linear-gradient(135deg,#1a0505,#141414)",color:"#e50914",fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:64}}>N</span>}
@@ -1073,7 +1084,7 @@ function PostLink({link}){
     const isReel=instagram.type==="reel";
     return (
       <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#000"}}>
-        <button onClick={e=>{e.stopPropagation();window.location.assign(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"#111",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+        <button onClick={e=>{e.stopPropagation();openExternal(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"#111",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
           <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>📸 Instagram {isReel?"reel":instagram.type==="tv"?"video":"post"}</span>
           <span style={{color:"#ff7ab6",fontSize:11,fontWeight:700,flexShrink:0}}>Open in Instagram ↗</span>
         </button>
@@ -1096,7 +1107,7 @@ function PostLink({link}){
   if(spotify&&(spot?.id||spotify.short)){
     return (
       <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#121212"}}>
-        <button onClick={e=>{e.stopPropagation();window.location.assign(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+        <button onClick={e=>{e.stopPropagation();openExternal(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
           <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>🎵 Spotify{spot?.type?" "+spot.type:""}</span>
           <span style={{color:"#1ed760",fontSize:11,fontWeight:700,flexShrink:0}}>Open in Spotify ↗</span>
         </button>
@@ -1110,7 +1121,7 @@ function PostLink({link}){
     const label=place?.name||"Google Maps place";
     return (
       <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:C.surface}}>
-        <button onClick={e=>{e.stopPropagation();window.location.assign(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
+        <button onClick={e=>{e.stopPropagation();openExternal(link);}} style={{display:"flex",alignItems:"center",gap:8,width:"100%",padding:"8px 10px",background:"none",border:"none",cursor:"pointer",color:C.text,fontSize:13,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>
           <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>📍 {label}</span>
           <span style={{color:C.accent,fontSize:11,fontWeight:700,flexShrink:0}}>Open in Maps ↗</span>
         </button>
@@ -1155,7 +1166,7 @@ function PostLink({link}){
           {short&&<div style={{background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.35)",borderRadius:9,padding:"10px 12px",fontSize:12,color:C.gold,lineHeight:1.5,marginBottom:12}}>⚠️ This is a shortened link, so the real destination is hidden. Only continue if you trust who shared it.</div>}
           <div style={{display:"flex",gap:9}}>
             <button onClick={()=>setConfirm(false)} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"11px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Cancel</button>
-            <button onClick={()=>{setConfirm(false);window.location.assign(url.href);}} style={{flex:1,background:C.accent,border:"none",borderRadius:10,padding:"11px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Open link</button>
+            <button onClick={()=>{setConfirm(false);openExternal(url.href);}} style={{flex:1,background:C.accent,border:"none",borderRadius:10,padding:"11px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Open link</button>
           </div>
         </div>
       </div>
