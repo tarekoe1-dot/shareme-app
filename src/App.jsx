@@ -114,6 +114,8 @@ const hashStr = s => { let h=0; const str=String(s||""); for(let i=0;i<str.lengt
 // always the same colour and members are easy to tell apart.
 const MEMBER_COLORS=[["#ff4d6d","#7b2fff"],["#4d9fff","#2dd4bf"],["#f5c842","#ff8c42"],["#3ddc84","#4d9fff"],["#ff42d4","#ff4d6d"],["#2dd4bf","#3ddc84"],["#ff8c42","#f5c842"],["#7b2fff","#4d9fff"],["#ff6b9d","#ffa06b"],["#38bdf8","#818cf8"],["#a3e635","#2dd4bf"],["#f472b6","#a78bfa"]];
 const memberGradient=key=>{const c=MEMBER_COLORS[hashStr(String(key||"user"))%MEMBER_COLORS.length];return `linear-gradient(135deg,${c[0]},${c[1]})`;};
+const escH = v => String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const blurCoords = (lat,lng) => (lat==null||lng==null) ? {lat:null,lng:null} : {lat:Math.round(lat*200)/200,lng:Math.round(lng*200)/200};
 const pinOffset = id => { const h=hashStr(id); const a=(h%1000)/1000*Math.PI*2; const r=0.0007+((h>>10)%1000)/1000*0.0011; return {dLat:Math.sin(a)*r, dLng:Math.cos(a)*r}; };
 const pinDistKm = id => { const o=pinOffset(id); return Math.max(0.1, Math.round(Math.hypot(o.dLat,o.dLng)*111*10)/10); };
 const haversineKm=(lat1,lng1,lat2,lng2)=>{
@@ -1535,7 +1537,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
       if(result&&result.ok===false){ setPhase("form"); setLinkErr(result.error||"Your post could not be saved. Please try again."); return; }
       setPhase("shared");
       setTimeout(()=>onClose(),2600);
-    }catch(err){ setPhase("form"); setLinkErr("Your post could not be saved. Please check your connection and try again."); }
+    }catch(err){ setPhase("form"); setLinkErr("Your post could not be saved: "+(err?.message||"please check your connection and try again.")); }
   };
 
   const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"]];
@@ -1662,7 +1664,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
             <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8}}>
                 <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,color:C.teal}}>{REACH_STEPS[reachIdx].label}</span>
-                <span style={{fontSize:11,color:C.muted}}>Free</span>
+                <span style={{fontSize:11,color:C.muted}}>Reach</span>
               </div>
               <input type="range" min={0} max={REACH_STEPS.length-1} step={1} value={reachIdx} onChange={e=>setReachIdx(Number(e.target.value))} aria-label="Post reach" style={{width:"100%",accentColor:C.teal,height:28,cursor:"pointer"}}/>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.muted,marginTop:2}}>
@@ -2081,7 +2083,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
     if(!showList) return null;
     if(showList==="reach") return (
       <div style={{fontSize:13,color:C.muted,lineHeight:1.6,padding:"4px 2px"}}>
-        ShareMe is <b style={{color:C.text}}>free</b>. Choose how far each post travels with the reach slider when you post: 1 km, 5 km, 50 km, 500 km or World.
+        Choose how far each post travels with the reach slider when you post: 1 km, 5 km, 50 km, 500 km or World.
       </div>
     );
     if(showList==="comments") return (
@@ -2140,7 +2142,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
               {user.emailConfirmed&&<span style={{background:"rgba(61,220,132,.15)",color:C.green,border:"1px solid rgba(61,220,132,.3)",borderRadius:5,padding:"1px 7px",fontSize:10,fontWeight:700}}>✓ Verified</span>}
             </div>
             <div style={{color:C.muted,fontSize:12,marginTop:2,display:"flex",alignItems:"center",gap:5}}><span>{pi[user.provider]||"👤"}</span><span>via {pl[user.provider]||"Social"}</span></div>
-            <div style={{marginTop:8}}><TBadge id={tier} lg/></div>
           </div>
           <div style={{display:"flex",gap:6,flexShrink:0}}>
             {editing&&<button onClick={()=>{setNickname(profile?.username||"");setBio(profile?.bio||"");setWebsite(profile?.website||"");setInstagram(profile?.instagram||"");setTwitter(profile?.twitter||"");setFacebook(profile?.facebook||"");setProfileError(null);setEditing(false);}} disabled={savingProfile} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>Cancel</button>}
@@ -2651,7 +2652,6 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
                 {profileUser.verified&&<span style={{background:"rgba(61,220,132,.15)",color:C.green,border:"1px solid rgba(61,220,132,.3)",borderRadius:5,padding:"1px 7px",fontSize:10,fontWeight:700}}>✓ Verified</span>}
                 {isMe&&<span style={{background:C.aS,color:C.accent,borderRadius:5,padding:"1px 7px",fontSize:10,fontWeight:700}}>You</span>}
               </div>
-              <div style={{marginBottom:6}}><TBadge id={profileUser.tier||"free"}/></div>
               {profileUser.bio&&<p style={{fontSize:13,color:C.muted,lineHeight:1.6}}>{profileUser.bio}</p>}
             </div>
           </div>
@@ -3097,8 +3097,7 @@ function GroupChatScreen({group,onBack,user,onLeave,onSend,onViewProfile}) {
                 style={{width:"100%",display:"flex",alignItems:"center",gap:11,padding:"10px 4px",background:"none",border:"none",borderBottom:`1px solid ${C.border}`,cursor:"pointer",textAlign:"left"}}>
                 {m.avatar?<img src={m.avatar} alt="" loading="lazy" style={{width:38,height:38,borderRadius:12,objectFit:"cover",flexShrink:0}}/>:<div style={{width:38,height:38,borderRadius:12,background:memberGradient(m.id||m.user),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"white",flexShrink:0}}>{m.av}</div>}
                 <div style={{flex:1,minWidth:0}}>
-                  <div style={{fontSize:13,fontWeight:700,color:C.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{m.display}</div>
-                  <div style={{fontSize:11,color:C.muted}}>@{m.user}</div>
+                  <div style={{fontSize:13,fontWeight:700,color:C.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>@{m.user}</div>
                 </div>
                 {m.isOwner&&<span style={{fontSize:10,fontWeight:700,color:C.gold,border:`1px solid ${C.gold}55`,borderRadius:6,padding:"2px 7px"}}>Owner</span>}
                 {m.isMe&&<span style={{fontSize:10,fontWeight:700,color:C.green,border:`1px solid ${C.green}55`,borderRadius:6,padding:"2px 7px"}}>You</span>}
@@ -4322,7 +4321,6 @@ export default function App() {
   // any notification type that carries a post_id).
   const notifyNearbyUsers=async({postId,lat,lng,cat,content})=>{
     if(!supabase||!user?.id||lat==null||lng==null) return;
-    if(TI[tier]<TI["city"]) return;
     try{
       const since=new Date(Date.now()-24*3600*1000).toISOString();
       const {data:recent}=await supabase.from("notifications").select("user_id").eq("actor_id",user.id).eq("type","nearby_post").gte("created_at",since);
