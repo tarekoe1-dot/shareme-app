@@ -32,23 +32,7 @@ const DUR_OPTIONS = [
 ];
 
 // Category hard caps (hours) — some categories should never run stale
-const CAT_MAX_DUR = {
-  general: 168,
-  travel: 720,     // trips and places stay useful for a month
-  family: 168,
-  help:   168,
-  music:  168,     // shows/tours can run a week
-  movies: 168,     // film and cinema posts can run a week
-  food:   24,      // specials expire end of day, always
-  jobs:   720,     // job listings need a month
-  events: 168,
-  // legacy categories, kept so old posts keep their duration rules
-  promo:  48,
-  sports: 48,
-  retail: 168,
-  social: 720,
-  community: 24,
-};
+const CAT_MAX_DUR = {general:720,travel:720,family:720,help:720,music:720,movies:720,food:720,jobs:720,events:720,promo:720,sports:720,retail:720,social:720,community:720};
 
 // Category-suggested default duration (hours)
 const CAT_DEFAULT_DUR = {
