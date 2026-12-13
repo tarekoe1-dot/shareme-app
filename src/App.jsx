@@ -1533,7 +1533,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
     // after 700ms whatever happened, so a failed photo post looked
     // posted and then never appeared (13 Dec 2026).
     try{
-      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,reachKm:locZone==="none"?20000:REACH_STEPS[reachIdx].km,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby:notifyNearby&&(cat==="help"||cat==="events"),reachKm:locZone==="none"?20000:REACH_STEPS[reachIdx].km,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
       if(result&&result.ok===false){ setPhase("form"); setLinkErr(result.error||"Your post could not be saved. Please try again."); return; }
       setPhase("shared");
       setTimeout(()=>onClose(),2600);
@@ -1698,8 +1698,8 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
             </div>
           )}
         </div>
-        {/* Notify nearby people */}
-        {locZone!=="none"&&(
+        {/* Notify nearby people: Help and Events only */}
+        {locZone!=="none"&&(cat==="help"||cat==="events")&&(
           <div style={{background:notifyNearby?"rgba(245,200,66,.08)":C.surface,border:`1px solid ${notifyNearby?"rgba(245,200,66,.3)":C.border}`,borderRadius:11,padding:"11px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:12,transition:"all .2s"}}>
             <span style={{fontSize:18,flexShrink:0}}>📡</span>
             <div style={{flex:1}}>
