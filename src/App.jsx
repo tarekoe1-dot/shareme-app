@@ -1304,7 +1304,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -1378,6 +1378,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
 
   return (
     <div style={{padding:"12px 0 100px"}}>
+      {loadError&&<div role="alert" style={{margin:"0 13px 12px",background:"rgba(255,77,109,.1)",border:"1px solid rgba(255,77,109,.45)",borderRadius:11,padding:"10px 13px",display:"flex",alignItems:"center",gap:10}}><span style={{flex:1,fontSize:12,color:C.text,lineHeight:1.5}}>Posts could not load. Your posts are not deleted. Check connection and retry.</span><button onClick={onRetryLoad} style={{background:C.pink,border:"none",color:"#fff",borderRadius:8,padding:"7px 10px",fontWeight:700,cursor:"pointer"}}>Retry</button></div>}
       {/* No location: explain why distances show as Unknown, so the user knows what to enable */}
       {locationError&&<div style={{margin:"0 13px 12px",background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.35)",borderRadius:11,padding:"10px 13px",display:"flex",alignItems:"center",gap:10}}>
         <span style={{fontSize:15}}>📍</span>
@@ -3753,6 +3754,7 @@ export default function App() {
   const isLaunchOffer=launchIsActive(launchUntil)&&tier===LAUNCH_TIER;
   const [posts,setPosts]=useState(INIT_POSTS);
   const [postsLoading,setPostsLoading]=useState(true);
+  const [postsLoadError,setPostsLoadError]=useState(false);
   // Profile history (12 Dec 2026): every post and comment the user ever
   // made, including expired posts. Posts expire from the public feed,
   // never from the author's own profile. Loaded separately from the
@@ -3957,7 +3959,7 @@ export default function App() {
     {
       const {data: rows, error} = await supabase.from("posts")
         .select("*").order("created_at", {ascending:false}).limit(50);
-      if(error) { console.error("load posts", error); setPostsLoading(false); return; }
+      if(error) { console.error("load posts", error); setPostsLoadError(true); setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
       const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
       const profilesById = Object.fromEntries((profs || []).map(pr=>[pr.id, pr]));
@@ -3984,6 +3986,7 @@ export default function App() {
         const optimistic=prev.filter(x=>x.uid===user?.id&&!freshIds.has(x.id)&&(Date.now()-(x.createdAt||0)<120000));
         return [...optimistic,...mapped];
       });
+      setPostsLoadError(false);
       setPostsLoading(false);
       // Open post stays current too, comments arrive while viewing.
       setDetail(d=>{
@@ -4974,7 +4977,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
