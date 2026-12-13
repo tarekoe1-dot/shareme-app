@@ -145,6 +145,10 @@ const fmtExpiry = (expiresAt) => {
 // post id, so each post has ONE fixed approximate spot (never the exact
 // position, and it never jumps around between renders).
 const hashStr = s => { let h=0; const str=String(s||""); for(let i=0;i<str.length;i++){ h=((h*31)+str.charCodeAt(i))|0; } return Math.abs(h); };
+// Stable colour per person in group chats, so the same member is
+// always the same colour and members are easy to tell apart.
+const MEMBER_COLORS=[["#ff4d6d","#7b2fff"],["#4d9fff","#2dd4bf"],["#f5c842","#ff8c42"],["#3ddc84","#4d9fff"],["#ff42d4","#ff4d6d"],["#2dd4bf","#3ddc84"],["#ff8c42","#f5c842"],["#7b2fff","#4d9fff"],["#ff6b9d","#ffa06b"],["#38bdf8","#818cf8"],["#a3e635","#2dd4bf"],["#f472b6","#a78bfa"]];
+const memberGradient=key=>{const c=MEMBER_COLORS[hashStr(String(key||"user"))%MEMBER_COLORS.length];return `linear-gradient(135deg,${c[0]},${c[1]})`;};
 const pinOffset = id => { const h=hashStr(id); const a=(h%1000)/1000*Math.PI*2; const r=0.0007+((h>>10)%1000)/1000*0.0011; return {dLat:Math.sin(a)*r, dLng:Math.cos(a)*r}; };
 const pinDistKm = id => { const o=pinOffset(id); return Math.max(0.1, Math.round(Math.hypot(o.dLat,o.dLng)*111*10)/10); };
 const haversineKm=(lat1,lng1,lat2,lng2)=>{
@@ -652,6 +656,7 @@ function ViewersModal({post,onClose,userId}) {
 function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers,onLikeComment,onShowViewers}) {
   const [liked,setLiked]=useState(p.likedByMe||false);
   const [txt,setTxt]=useState("");
+  const [showMembers,setShowMembers]=useState(false);
   const [report,setReport]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(false);
   const [confirmCommentDelete,setConfirmCommentDelete]=useState(null); // comment id awaiting delete confirm, or null
@@ -3216,7 +3221,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
 }
 
 // ─── GROUP CHAT SCREEN ────────────────────────────────────────
-function GroupChatScreen({group,onBack,user,onLeave,onSend}) {
+function GroupChatScreen({group,onBack,user,onLeave,onSend,onViewProfile}) {
   const msgs=group.msgs||[];
   const [txt,setTxt]=useState("");
   const bottomRef=useRef(null);
@@ -3233,7 +3238,7 @@ function GroupChatScreen({group,onBack,user,onLeave,onSend}) {
         <div style={{width:36,height:36,borderRadius:11,background:`linear-gradient(135deg,${C.purple},${C.blue})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>{group.emoji}</div>
         <div style={{flex:1,minWidth:0}}>
           <div style={{fontWeight:700,fontSize:14,fontFamily:"Syne,sans-serif",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{group.name}</div>
-          <div style={{fontSize:11,color:C.green}}>● {group.members} members · proximity group</div>
+          <button type="button" onClick={()=>setShowMembers(true)} style={{background:"none",border:"none",padding:0,cursor:"pointer",fontSize:11,color:C.green,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>● {group.members} members · proximity group ›</button>
         </div>
         <button onClick={onLeave} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 9px",cursor:"pointer",color:C.muted,fontSize:11}}>Leave</button>
       </div>
@@ -3244,7 +3249,7 @@ function GroupChatScreen({group,onBack,user,onLeave,onSend}) {
         <div style={{textAlign:"center",marginBottom:6}}><span style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,padding:"5px 11px",fontSize:11,color:C.muted}}>You joined · {group.members} people here</span></div>
         {msgs.map(m=>(
           <div key={m.id} style={{display:"flex",justifyContent:m.mine?"flex-end":"flex-start",gap:7,alignItems:"flex-end"}}>
-            {!m.mine&&<div style={{width:26,height:26,borderRadius:8,background:`linear-gradient(135deg,${C.purple},${C.blue})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,flexShrink:0}}>{m.av}</div>}
+            {!m.mine&&<div style={{width:26,height:26,borderRadius:8,background:memberGradient(m.user),display:"flex",alignItems:"center",justifyContent:"center",fontSize:10,fontWeight:700,color:"white",flexShrink:0}}>{m.av}</div>}
             <div style={{maxWidth:"72%"}}>
               {!m.mine&&<div style={{fontSize:10,color:C.muted,marginBottom:2}}>@{m.user}</div>}
               <div style={{background:m.mine?C.accent:C.card,border:m.mine?"none":`1px solid ${C.border}`,borderRadius:m.mine?"13px 13px 3px 13px":"13px 13px 13px 3px",padding:"8px 12px",boxShadow:m.mine?`0 2px 8px ${C.aG}`:""}}>
@@ -3256,6 +3261,29 @@ function GroupChatScreen({group,onBack,user,onLeave,onSend}) {
         ))}
         <div ref={bottomRef}/>
       </div>
+      {showMembers&&(
+        <div className="mb" onClick={()=>setShowMembers(false)} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.8)",backdropFilter:"blur(5px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+          <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,maxHeight:"80vh",overflowY:"auto",background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:20,paddingBottom:28}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+              <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17}}>{group.name} · {group.members} members</div>
+              <button onClick={()=>setShowMembers(false)} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,width:28,height:28,cursor:"pointer",color:C.muted,fontSize:16}}>×</button>
+            </div>
+            {(group.memberList||[]).length===0&&<div style={{color:C.muted,fontSize:13}}>Members are loading…</div>}
+            {(group.memberList||[]).map(m=>(
+              <button key={m.id} type="button" onClick={()=>{setShowMembers(false); if(onViewProfile) onViewProfile({id:m.id,user:m.user,av:m.av,avatar:m.avatar,tier:"free",dist:null,status:false,bio:"",verified:false});}}
+                style={{width:"100%",display:"flex",alignItems:"center",gap:11,padding:"10px 4px",background:"none",border:"none",borderBottom:`1px solid ${C.border}`,cursor:"pointer",textAlign:"left"}}>
+                {m.avatar?<img src={m.avatar} alt="" loading="lazy" style={{width:38,height:38,borderRadius:12,objectFit:"cover",flexShrink:0}}/>:<div style={{width:38,height:38,borderRadius:12,background:memberGradient(m.id||m.user),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,color:"white",flexShrink:0}}>{m.av}</div>}
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:13,fontWeight:700,color:C.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{m.display}</div>
+                  <div style={{fontSize:11,color:C.muted}}>@{m.user}</div>
+                </div>
+                {m.isOwner&&<span style={{fontSize:10,fontWeight:700,color:C.gold,border:`1px solid ${C.gold}55`,borderRadius:6,padding:"2px 7px"}}>Owner</span>}
+                {m.isMe&&<span style={{fontSize:10,fontWeight:700,color:C.green,border:`1px solid ${C.green}55`,borderRadius:6,padding:"2px 7px"}}>You</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div style={{padding:"10px 14px",borderTop:`1px solid ${C.border}`,display:"flex",gap:8,background:C.bg,flexShrink:0}}>
         <input value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>e.key==="Enter"&&send()} placeholder={`Message ${group.name}…`}
           style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:22,padding:"10px 16px",color:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,outline:"none"}}/>
@@ -4690,6 +4718,9 @@ export default function App() {
     const ids=(rows||[]).map(r=>r.id);
     const {data:members}=ids.length?await supabase.from("group_members").select("group_id,user_id").in("group_id",ids):{data:[]};
     const {data:msgs}=ids.length?await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").in("group_id",ids).order("created_at",{ascending:true}):{data:[]};
+    const memberIds=[...new Set((members||[]).map(m=>m.user_id))];
+    const {data:memberProfiles}=memberIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",memberIds):{data:[]};
+    const memberById=Object.fromEntries((memberProfiles||[]).map(u=>[u.id,u]));
     const ownerIds=[...new Set((rows||[]).map(r=>r.owner_id))];
     const {data:owners}=ownerIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ownerIds):{data:[]};
     const ownersById=Object.fromEntries((owners||[]).map(o=>[o.id,o]));
@@ -4708,7 +4739,9 @@ export default function App() {
       return {id:r.id,name:r.name,emoji:r.emoji||"💬",desc:r.description||"",owner:oname.toLowerCase().replace(/ /g,"_"),ownerAv:initials(oname),ownerId:r.owner_id,
         lat:r.lat??null,lng:r.lng??null,
         dist:(r.lat!=null&&r.lng!=null&&loc)?Math.max(0.1,Math.round(haversineKm(loc.lat,loc.lng,r.lat,r.lng)*10)/10):null,
-        members:mems.length,maxMembers:r.max_members==null?Infinity:(r.max_members||10),msgs:gmsgs,active:true,createdAt:Date.parse(r.created_at),graceUntil:null,
+        members:mems.length,
+        memberList:mems.map(m=>{const u=memberById[m.user_id];const uname=u?.username||u?.display_name||"user";return {id:m.user_id,user:uname,display:u?.display_name||uname,av:initials(uname),avatar:u?.avatar_url||null,isOwner:m.user_id===r.owner_id,isMe:m.user_id===user?.id};}).sort((a,b)=>(b.isOwner-a.isOwner)||a.user.localeCompare(b.user)),
+        maxMembers:r.max_members==null?Infinity:(r.max_members||10),msgs:gmsgs,active:true,createdAt:Date.parse(r.created_at),graceUntil:null,
         isMember:mems.some(m=>m.user_id===user?.id)};
     });
     setGroups(list);
@@ -4988,7 +5021,7 @@ export default function App() {
             <ChatScreen convo={convos.find(c=>c.id===activeChat.data.id)||activeChat.data} onBack={()=>setActiveChat(null)} onSend={sendMsg} myStatus={myStatus} tier={tier} onViewProfile={viewProfile}/>
           )}
           {showThread&&activeChat.type==="group"&&(
-            <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>leaveGroup(activeChat.data)} onSend={sendGroupMsg}/>
+            <GroupChatScreen group={activeChat.data} onBack={()=>setActiveChat(null)} user={user} onLeave={()=>leaveGroup(activeChat.data)} onSend={sendGroupMsg} onViewProfile={viewProfile}/>
           )}
           {showThread&&activeChat.type==="channel"&&(
             <ChannelScreen channel={activeChat.data} onBack={()=>setActiveChat(null)} onToggleFollow={toggleFollow} user={user} onSend={sendChannelMsg}/>
