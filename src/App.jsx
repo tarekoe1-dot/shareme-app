@@ -1775,6 +1775,8 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
   const mapRef=useRef(null);
   const mapInst=useRef(null);
   const markersRef=useRef([]);
+  const youRef=useRef(null);
+  const markerSigRef=useRef("");
   const [ready,setReady]=useState(!!window.L);
 
   useEffect(()=>{
@@ -1784,48 +1786,48 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
     return()=>{alive=false;};
   },[]);
 
+  // Create the map once. The old effect depended on posts and loc, and
+  // posts poll every 15 seconds, so the whole map was removed and
+  // recreated constantly: zoom reset, pan jumped, open popups closed.
+  // That was the map glitch while zooming or tapping a post.
   useEffect(()=>{
-    if(!ready||!mapRef.current||!loc)return;
+    if(!ready||!mapRef.current||!loc||mapInst.current)return;
     const L=window.L;
     const t=gT(tier);
-    if(mapInst.current){mapInst.current.remove();mapInst.current=null;}
     const map=L.map(mapRef.current,{center:[loc.lat,loc.lng],zoom:t.zoom,zoomControl:true,attributionControl:true,minZoom:2,maxBounds:[[-85,-180],[85,180]],maxBoundsViscosity:1,worldCopyJump:true});
     mapInst.current=map;
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'© <a href="https://openstreetmap.org">OSM</a>',maxZoom:19,noWrap:false,bounds:[[-85,-180],[85,180]]}).addTo(map);
-    // No radius ring drawn on map — it clutters the view and overlaps zoom controls
-    // Radius context is shown in the overlay badge instead
-    // You marker
     const youEl=document.createElement("div");
     youEl.style.cssText=`width:14px;height:14px;border-radius:50%;background:${C.green};border:3px solid ${C.bg};box-shadow:0 0 0 3px rgba(61,220,132,.3),0 0 12px ${C.green}`;
-    L.marker([loc.lat,loc.lng],{icon:L.divIcon({html:youEl,className:"",iconSize:[14,14],iconAnchor:[7,7]}),zIndexOffset:1000}).addTo(map);
-    // Post markers
+    youRef.current=L.marker([loc.lat,loc.lng],{icon:L.divIcon({html:youEl,className:"",iconSize:[14,14],iconAnchor:[7,7]}),zIndexOffset:1000}).addTo(map);
+    setTimeout(()=>map.invalidateSize(),50);
+  },[ready,loc]);
+
+  // Location updates move only the You dot, never the view.
+  useEffect(()=>{
+    if(loc&&youRef.current) youRef.current.setLatLng([loc.lat,loc.lng]);
+  },[loc]);
+
+  // Unmount only.
+  useEffect(()=>()=>{if(mapInst.current){mapInst.current.remove();mapInst.current=null;youRef.current=null;markerSigRef.current="";}},[]);
+
+  // Rebuild pins only when the set of pins actually changes, not on
+  // every 15 second poll, so zoom, pan and open popups survive.
+  useEffect(()=>{
+    const map=mapInst.current;
+    if(!ready||!map||!loc)return;
+    const L=window.L;
+    const visible=posts.filter(post=>!(post.mod==="rejected"||post.locZone==="none"||post.lat==null||post.lng==null||(post.expiresAt&&post.expiresAt<=Date.now())));
+    const sig=visible.map(post=>[post.id,post.lat,post.lng,post.locZone,post.mod].join(":")).join("|");
+    if(sig===markerSigRef.current) return;
+    markerSigRef.current=sig;
     markersRef.current.forEach(m=>m.remove());markersRef.current=[];
-    posts.forEach(post=>{
-      // Map shows ALL posts (12 Dec 2026, same decision as World):
-      // Angelina's post 913 km away showed in World but had no pin
-      // because the map still filtered by poster reach. Nearby feed
-      // stays reach-based, map pins do not. Rejected and expired
-      // posts still get no pin.
-      if(post.mod==="rejected"||post.locZone==="none"||post.lat==null||post.lng==null||(post.expiresAt&&post.expiresAt<=Date.now())) return;
-      // Pin sits where the post was made, so it stays put when the viewer
-      // moves. Posts with no location anywhere fall back to the viewer's
-      // location plus the offset. "Area" posts get the small privacy
-      // offset, so the pin is blurred to the neighbourhood. An "Exact
-      // spot" post (City tier and above, chosen when posting) drops the
-      // pin where it was made — but with no offset at all, several exact
-      // posts made at the same place land on the exact same pixel, under
-      // each other and under the green "You" dot (which sits at the
-      // viewer's own location), so they looked missing from the map.
-      // Exact pins therefore get a tiny deterministic nudge of a few
-      // metres — enough to separate same-spot pins so each can be
-      // tapped, while staying exact for any practical purpose.
+    visible.forEach(post=>{
       const isExact=post.locZone==="exact";
       const fullOff=pinOffset(post.id);
       const off=isExact?{dLat:fullOff.dLat*0.05,dLng:fullOff.dLng*0.05}:fullOff;
-      const baseLat=post.lat!=null?post.lat:loc.lat;
-      const baseLng=post.lng!=null?post.lng:loc.lng;
-      const lat=baseLat+off.dLat;
-      const lng=baseLng+off.dLng;
+      const lat=post.lat+off.dLat;
+      const lng=post.lng+off.dLng;
       const cat=gC(post.cat);
       const color=cat.color||C.accent;
       const size=13;
@@ -1833,7 +1835,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       el.style.cssText=`width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid ${C.bg};opacity:.95;box-shadow:0 0 0 2px ${color}44,0 2px 6px rgba(0,0,0,.4);cursor:pointer;transition:transform .15s;`;
       el.addEventListener("mouseenter",()=>{el.style.transform="scale(1.4)";});
       el.addEventListener("mouseleave",()=>{el.style.transform="scale(1)";});
-      const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4]}).setContent(`
+      const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4],autoPan:true}).setContent(`
         <div style="padding:11px 13px;font-family:'DM Sans',sans-serif">
           <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
           <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
@@ -1841,16 +1843,11 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
           <div style="margin-top:7px;font-size:10px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
           <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
         </div>`);
-      // Post pins sit above the green "You" dot (zIndexOffset 1000), so a
-      // pin at the viewer's own location is never hidden under it.
       const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]}),zIndexOffset:1100}).bindPopup(pop).addTo(map);
-      // Leaflet popups are plain HTML, so the button needs a handler wired
-      // when the popup opens — without this, "tap to view" did nothing.
       m.on("popupopen",e=>{const b=e.popup.getElement()?.querySelector("[data-view-post]"); if(b) b.onclick=()=>{ if(onOpen) onOpen(post); };});
       markersRef.current.push(m);
     });
-    return()=>{if(mapInst.current){mapInst.current.remove();mapInst.current=null;}};
-  },[ready,loc,tier,posts]);
+  },[ready,loc,posts,onOpen]);
 
   const t=gT(tier);
   const isReady=ready&&!!loc;
