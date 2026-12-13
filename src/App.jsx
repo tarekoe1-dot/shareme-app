@@ -1573,8 +1573,9 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
     try{ setImgSrc(await processImageFile(f,1600)); }catch(err){ setLinkErr("That photo could not be read. Please choose another image."); }
   };
 
-  const submit=()=>{
-    if(!text.trim()||limitReached||charsLeft<0||!burst.ok)return;
+  const canSubmit=!limitReached&&charsLeft>=0&&burst.ok&&(type==="photo"?!!imgSrc:!!text.trim());
+  const submit=async()=>{
+    if(!canSubmit)return;
     // No separate YouTube type any more: a Link post with a YouTube URL
     // embeds and plays inside ShareMe, any other link must be a real
     // http(s) URL and asks before opening.
@@ -1582,10 +1583,16 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
       if(!safeHttpUrl(link)){ setLinkErr("Enter a valid link starting with http:// or https://"); return; }
     }
     const tagArr=tags.split(",").map(t=>t.trim().replace(/^#/,"")).filter(Boolean);
-    setPhase("posting");
-    onPost({type,cat,content:text,link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
-    setTimeout(()=>setPhase("shared"),700);
-    setTimeout(()=>onClose(),2600);
+    setPhase("posting"); setLinkErr("");
+    // Wait for the real save result. The old flow showed "Post shared"
+    // after 700ms whatever happened, so a failed photo post looked
+    // posted and then never appeared (13 Dec 2026).
+    try{
+      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+      if(result&&result.ok===false){ setPhase("form"); setLinkErr(result.error||"Your post could not be saved. Please try again."); return; }
+      setPhase("shared");
+      setTimeout(()=>onClose(),2600);
+    }catch(err){ setPhase("form"); setLinkErr("Your post could not be saved. Please check your connection and try again."); }
   };
 
   const types=[["text","✍️","Text"],["photo","📷","Photo"],["link","🔗","Link"]];
@@ -1645,6 +1652,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <Inp textarea rows={3} placeholder="What do you want to share?" value={text} onChange={e=>setText(e.target.value.slice(0,t.cl))} style={{paddingBottom:22}}/>
           <span style={{position:"absolute",bottom:8,right:10,fontSize:10,color:charsLeft<20?C.accent:C.muted}}>{charsLeft} left</span>
         </div>
+        {type==="photo"&&!imgSrc&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px"}}>Choose a photo first. A caption is optional.</div>}
         {type==="link"&&<Inp placeholder="URL / Link…" value={link} onChange={e=>{setLink(e.target.value);setLinkErr("");}} style={{marginBottom:10}}/>}
         {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube, Instagram, Spotify, SoundCloud and Dropbox music play inside ShareMe, Google Maps shows a map, Netflix shows its poster, other links show their title and image.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
@@ -1755,7 +1763,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
             <span style={{fontSize:12,color:C.orange}}>Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b> · keeps the feed fresh for everyone</span>
           </div>
         )}
-        <Btn onClick={submit} disabled={limitReached||!burst.ok||!text.trim()||charsLeft<0} style={{width:"100%",padding:12}}>Share Now ◎</Btn>
+        <Btn onClick={submit} disabled={!canSubmit} style={{width:"100%",padding:12}}>Share Now ◎</Btn>
         </>)}
       </div>
     </div>
@@ -4236,8 +4244,9 @@ export default function App() {
   };
   const newPost=async p=>{
     const t=gT(tier);
+    if(!supabase||!user?.id){ const error="You are not signed in on this site. Sign in, then post again."; setPostError(error); return {ok:false,error}; }
     const burst=canPost(lastPostTime,t.burstMins);
-    if(!burst.ok) return;
+    if(!burst.ok){ const error=`Please wait ${burst.waitMins} minute${burst.waitMins!==1?"s":""} before sharing again.`; setPostError(error); return {ok:false,error}; }
     // One rule: a post travels as far as its poster paid for — the
     // poster's tier radius. The zone no longer affects reach; it only
     // decides how precise the pin looks. World is stored as 20000 km —
@@ -4252,9 +4261,9 @@ export default function App() {
         const blob = await res.blob();
         const path = user.id + "/" + Date.now() + ".jpg";
         const {error: upErr} = await supabase.storage.from("post-images").upload(path, blob, {contentType: blob.type || "image/jpeg"});
-        if(upErr) console.error("photo upload", upErr);
-        else imageUrl = supabase.storage.from("post-images").getPublicUrl(path).data.publicUrl;
-      }catch(e){ console.error("photo upload", e); }
+        if(upErr){ console.error("photo upload", upErr); const error="Your photo could not be uploaded: "+(upErr.message||"please try again."); setPostError(error); return {ok:false,error}; }
+        imageUrl = supabase.storage.from("post-images").getPublicUrl(path).data.publicUrl;
+      }catch(e){ console.error("photo upload", e); const error="Your photo could not be uploaded. Please check your connection and try again."; setPostError(error); return {ok:false,error}; }
     } else if(p.img){ imageUrl = p.img; }
     // Weather snapshot at posting time, never blocks the post: if the
     // fetch fails or there is no location, the post saves without it.
@@ -4273,7 +4282,7 @@ export default function App() {
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
       }).select("id").single();
-      if(error){ console.error("create post", error); setPostError("Could not save your post: "+(error.message||"please try again.")); return; }
+      if(error){ console.error("create post", error); const msg="Could not save your post: "+(error.message||"please try again."); setPostError(msg); return {ok:false,error:msg}; }
       if(data?.id) dbId = data.id;
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
@@ -4290,9 +4299,11 @@ export default function App() {
           await supabase.from("posts").delete().eq("id",dbId);
           if(imageUrl&&imageUrl.includes("/post-images/")){ const path=imageUrl.split("/post-images/")[1]; if(path) await supabase.storage.from("post-images").remove([decodeURIComponent(path)]); }
           showToast("This post couldn't be published — it goes against the community rules.");
+          return {ok:false,error:"This post couldn't be published — it goes against the community rules."};
         } else { showToast("Your post is under review — we'll check it shortly."); }
       }catch(e){ console.error("moderate post",e); showToast("Your post is under review — we'll check it shortly."); }
     }
+    return {ok:true};
   };
   // ── Step 4: the paid tier comes from profiles.tier, which only the
   // Stripe webhook changes after a confirmed payment. The app never
@@ -5018,7 +5029,7 @@ export default function App() {
           })}
         </div>}
       </div>
-      {showCreate&&<CreateModal onPost={p=>{newPost(p);}} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
+      {showCreate&&<CreateModal onPost={p=>newPost(p)} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
