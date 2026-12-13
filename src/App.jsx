@@ -4257,8 +4257,15 @@ export default function App() {
     // Upload a photo to Supabase Storage instead of keeping it in memory.
     if(p.img && typeof p.img === "string" && p.img.startsWith("data:") && supabase && user?.id){
       try{
-        const res = await fetch(p.img);
-        const blob = await res.blob();
+        // Convert the data URL to a Blob directly. fetch(data:...) is
+        // blocked by our CSP connect-src, which made every photo upload
+        // throw before it reached Supabase (13 Dec 2026).
+        const comma=p.img.indexOf(",");
+        const mime=(p.img.slice(5,comma).split(";")[0])||"image/jpeg";
+        const bin=atob(p.img.slice(comma+1));
+        const bytes=new Uint8Array(bin.length);
+        for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+        const blob=new Blob([bytes],{type:mime});
         const path = user.id + "/" + Date.now() + ".jpg";
         const {error: upErr} = await supabase.storage.from("post-images").upload(path, blob, {contentType: blob.type || "image/jpeg"});
         if(upErr){ console.error("photo upload", upErr); const error="Your photo could not be uploaded: "+(upErr.message||"please try again."); setPostError(error); return {ok:false,error}; }
