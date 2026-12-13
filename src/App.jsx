@@ -1464,7 +1464,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
 }
 
 // ─── CREATE MODAL ─────────────────────────────────────────────
-function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
+function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldUsed}) {
   const t=gT(tier);
   // Burst protection, same as the feed banner: while the user is still
   // inside the wait window the Share button stays disabled and shows
@@ -1533,7 +1533,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
     // after 700ms whatever happened, so a failed photo post looked
     // posted and then never appeared (13 Dec 2026).
     try{
-      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby:notifyNearby&&(cat==="help"||cat==="events"),reachKm:locZone==="none"?20000:REACH_STEPS[reachIdx].km,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby:notifyNearby&&(cat==="help"||cat==="events"),reachKm:locZone==="none"?20000:REACH_STEPS[Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)].km,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
       if(result&&result.ok===false){ setPhase("form"); setLinkErr(result.error||"Your post could not be saved. Please try again."); return; }
       setPhase("shared");
       setTimeout(()=>onClose(),2600);
@@ -1666,11 +1666,11 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
                 <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,color:C.teal}}>{REACH_STEPS[reachIdx].label}</span>
                 <span style={{fontSize:11,color:C.muted}}>Reach</span>
               </div>
-              <input type="range" min={0} max={REACH_STEPS.length-1} step={1} value={reachIdx} onChange={e=>setReachIdx(Number(e.target.value))} aria-label="Post reach" style={{width:"100%",accentColor:C.teal,height:28,cursor:"pointer"}}/>
+              <input type="range" min={0} max={worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1} step={1} value={Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)} onChange={e=>setReachIdx(Number(e.target.value))} aria-label="Post reach" style={{width:"100%",accentColor:C.teal,height:28,cursor:"pointer"}}/>
               <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.muted,marginTop:2}}>
-                {REACH_STEPS.map((r,i)=><span key={r.label} style={{color:i===reachIdx?C.teal:C.muted,fontWeight:i===reachIdx?700:400}}>{r.label}</span>)}
+                {REACH_STEPS.map((r,i)=><span key={r.label} style={{color:worldUsed&&i===REACH_STEPS.length-1?C.border:i===reachIdx?C.teal:C.muted,fontWeight:i===reachIdx?700:400,textDecoration:worldUsed&&i===REACH_STEPS.length-1?"line-through":"none"}}>{r.label}</span>)}
               </div>
-              <div style={{fontSize:11,color:C.muted,marginTop:8,lineHeight:1.5}}>{REACH_STEPS[reachIdx].desc}</div>
+              <div style={{fontSize:11,color:C.muted,marginTop:8,lineHeight:1.5}}>{REACH_STEPS[Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)].desc}{worldUsed?" World is already used in the last 24 hours, so it is locked until tomorrow.":""}</div>
             </div>
           </div>
         )}
@@ -2778,7 +2778,6 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
             </div>
           )}
         </div>}
-        {!isMe&&<div style={{textAlign:"center",padding:"18px 20px",color:C.muted,background:C.card,borderRadius:14,border:`1px solid ${C.border}`,fontSize:12,lineHeight:1.6}}>Posts are private on profiles. You can see totals here, and posts in Nearby, World and on the map.</div>}
       </div>
     </div>
   );
@@ -3655,6 +3654,7 @@ export default function App() {
   // a refresh instead of resetting to zero.
   const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
   const sharesUsed=user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0;
+  const worldUsed=!!(user?.id&&posts.some(p=>p.uid===user.id&&p.createdAt&&p.createdAt>Math.max(Date.now()-24*3600*1000,Date.parse('2026-12-13T21:29:00Z'))&&(p.reachKm||0)>=20000&&p.locZone!=="none"));
   const [unread,setUnread]=useState(0); // unread alerts badge
   const seenNotifIdsRef=useRef(new Set()); // alerts seen this visit, stay highlighted
   // Real alerts live in public.notifications. Unread DMs are messages that
@@ -4889,7 +4889,7 @@ export default function App() {
           })}
         </div>}
       </div>
-      {showCreate&&<CreateModal onPost={p=>newPost(p)} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
+      {showCreate&&<CreateModal onPost={p=>newPost(p)} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings} worldUsed={worldUsed}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
