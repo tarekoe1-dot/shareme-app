@@ -380,6 +380,8 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   const [authError,setAuthError]=useState("");
   const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState(initialMode==="signup"?"signup":"login");
   const [ageConfirmed,setAgeConfirmed]=useState(false);
+  const [captchaToken,setCaptchaToken]=useState(""); const captchaRef=useRef(null); const captchaWidgetRef=useRef(null);
+  useEffect(()=>{ if(mode!=="email") return; let alive=true; const render=()=>{ if(!alive||!captchaRef.current||!window.turnstile||captchaWidgetRef.current!==null) return; captchaWidgetRef.current=window.turnstile.render(captchaRef.current,{sitekey:import.meta.env.VITE_TURNSTILE_SITE_KEY||"0x4AAAAAAGtXUBztXBToHEGC",theme:"dark",callback:t=>setCaptchaToken(t),"expired-callback":()=>setCaptchaToken(""),"error-callback":()=>setCaptchaToken("")}); }; if(window.turnstile) render(); else { const sc=document.createElement("script"); sc.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; sc.async=true; sc.onload=render; document.head.appendChild(sc); } return()=>{alive=false; if(window.turnstile&&captchaWidgetRef.current!==null){window.turnstile.remove(captchaWidgetRef.current);captchaWidgetRef.current=null;}}; },[mode]);
   const rememberAgeConfirmation=()=>{try{localStorage.setItem("shareme_age_confirmation_pending",JSON.stringify({age_confirmed_at:new Date().toISOString(),terms_version:"2026-12-12"}));}catch{}};
   const ageCheckbox=(
     <label style={{display:"flex",alignItems:"flex-start",gap:10,padding:"12px 13px",border:`1px solid ${ageConfirmed?C.accent:C.border}`,borderRadius:12,background:ageConfirmed?C.aS:C.surface,cursor:"pointer",marginBottom:12,textAlign:"left"}}>
@@ -410,12 +412,13 @@ function AuthScreen({onAuth, initialMode, onBack}) {
     if(md==="signup"&&!ageConfirmed){setAuthError("Please confirm that you are at least 16 years old.");return;}
     if(md==="signup") rememberAgeConfirmation();
     if(!em||!pw){setAuthError("Enter your email and password.");return;}
+    if(!captchaToken){setAuthError("Please complete the security check.");return;}
     if(!supabase){setAuthError("Supabase is not configured yet.");return;}
     setLoading("email");
     try {
       const result=md==="login"
-        ?await supabase.auth.signInWithPassword({email:em,password:pw})
-        :await supabase.auth.signUp({email:em,password:pw,options:{emailRedirectTo:`${window.location.origin}${window.location.pathname}${window.location.search}`,data:{full_name:nm||em.split("@")[0],age_16_confirmed_at:new Date().toISOString(),terms_version:"2026-12-12"}}});
+        ?await supabase.auth.signInWithPassword({email:em,password:pw,options:{captchaToken}})
+        :await supabase.auth.signUp({email:em,password:pw,options:{captchaToken,emailRedirectTo:`${window.location.origin}${window.location.pathname}${window.location.search}`,data:{full_name:nm||em.split("@")[0],age_16_confirmed_at:new Date().toISOString(),terms_version:"2026-12-12"}}});
       if(result.error){setAuthError(result.error.message);return;}
       if(md==="signup"){
         if(result.data.session){
@@ -434,7 +437,7 @@ function AuthScreen({onAuth, initialMode, onBack}) {
     } catch(error) {
       setAuthError(error instanceof Error ? error.message : "Unable to contact the sign-in service. Please try again.");
     } finally {
-      setLoading(null);
+      setLoading(null); setCaptchaToken(""); if(window.turnstile&&captchaWidgetRef.current!==null) window.turnstile.reset(captchaWidgetRef.current);
     }
   };
   const socialRow=(id,label,icon,bg,col,bc)=>(
@@ -481,6 +484,7 @@ function AuthScreen({onAuth, initialMode, onBack}) {
               <Inp type="password" placeholder="Password" value={pw} onChange={e=>setPw(e.target.value)} onKeyDown={e=>e.key==="Enter"&&doEmail()}/>
             </div>
             {md==="signup"&&ageCheckbox}
+            <div ref={captchaRef} style={{display:"flex",justifyContent:"center",marginBottom:12,minHeight:65}}/>
             {md==="login"&&<div style={{textAlign:"right",marginBottom:12}}><span style={{color:C.accent,fontSize:12,cursor:"pointer"}}>Forgot password?</span></div>}
             {authError&&<div role="status" style={{marginBottom:12,color:"#ff9aab",fontSize:12}}>{authError}</div>}
             <Btn onClick={doEmail} disabled={!!loading||(md==="signup"&&!ageConfirmed)} style={{width:"100%",padding:12,opacity:(md==="signup"&&!ageConfirmed)?.45:1}}>{loading==="email"?(md==="login"?"Signing in…":"Creating account…"):(md==="login"?"Sign In":"Create Account")}</Btn>
