@@ -1777,9 +1777,9 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
     const L=window.L;
     const t=gT(tier);
     if(mapInst.current){mapInst.current.remove();mapInst.current=null;}
-    const map=L.map(mapRef.current,{center:[loc.lat,loc.lng],zoom:t.zoom,zoomControl:true,attributionControl:true});
+    const map=L.map(mapRef.current,{center:[loc.lat,loc.lng],zoom:t.zoom,zoomControl:true,attributionControl:true,minZoom:2,maxBounds:[[-85,-180],[85,180]],maxBoundsViscosity:1,worldCopyJump:true});
     mapInst.current=map;
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'© <a href="https://openstreetmap.org">OSM</a>',maxZoom:19}).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'© <a href="https://openstreetmap.org">OSM</a>',maxZoom:19,noWrap:false,bounds:[[-85,-180],[85,180]]}).addTo(map);
     // No radius ring drawn on map — it clutters the view and overlaps zoom controls
     // Radius context is shown in the overlay badge instead
     // You marker
