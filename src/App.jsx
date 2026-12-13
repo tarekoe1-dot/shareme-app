@@ -99,7 +99,7 @@ const hashStr = s => { let h=0; const str=String(s||""); for(let i=0;i<str.lengt
 const MEMBER_COLORS=[["#ff4d6d","#7b2fff"],["#4d9fff","#2dd4bf"],["#f5c842","#ff8c42"],["#3ddc84","#4d9fff"],["#ff42d4","#ff4d6d"],["#2dd4bf","#3ddc84"],["#ff8c42","#f5c842"],["#7b2fff","#4d9fff"],["#ff6b9d","#ffa06b"],["#38bdf8","#818cf8"],["#a3e635","#2dd4bf"],["#f472b6","#a78bfa"]];
 const memberGradient=key=>{const c=MEMBER_COLORS[hashStr(String(key||"user"))%MEMBER_COLORS.length];return `linear-gradient(135deg,${c[0]},${c[1]})`;};
 const escH = v => String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-const blurCoords = (lat,lng) => (lat==null||lng==null) ? {lat:null,lng:null} : {lat:Math.round(lat*200)/200,lng:Math.round(lng*200)/200};
+const blurCoords = (lat,lng,km=0.5) => { if(lat==null||lng==null) return {lat:null,lng:null}; const step=km/111; const lngStep=step/Math.max(0.2,Math.cos(lat*Math.PI/180)); return {lat:Math.round(lat/step)*step,lng:Math.round(lng/lngStep)*lngStep}; };
 const pinOffset = id => { const h=hashStr(id); const a=(h%1000)/1000*Math.PI*2; const r=0.0007+((h>>10)%1000)/1000*0.0011; return {dLat:Math.sin(a)*r, dLng:Math.cos(a)*r}; };
 const pinDistKm = id => { const o=pinOffset(id); return Math.max(0.1, Math.round(Math.hypot(o.dLat,o.dLng)*111*10)/10); };
 const haversineKm=(lat1,lng1,lat2,lng2)=>{
@@ -118,6 +118,8 @@ const isPersonal = (post) => !post.isAd;
 // (everyone) or an exact pin (your Exact pin switch on).
 const LOC_ZONES = [
   { id:"area",   label:"Area (~500m)", desc:"Pin is blurred to your neighbourhood", icon:"◎", minTier:"free" },
+  { id:"area1",  label:"Area (~1 km)", desc:"Pin is blurred to about 1 km", icon:"◎", minTier:"free" },
+  { id:"area2",  label:"Area (~2 km)", desc:"Pin is blurred to about 2 km", icon:"◎", minTier:"free" },
   { id:"exact",  label:"Exact spot",   desc:"Pin drops precisely here",             icon:"📍", minTier:"free" },
   // Per-post choice (12 Dec 2026): post with no location even when
   // location sharing is on. No coordinates, no pin, World only.
@@ -1763,7 +1765,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
     visible.forEach(post=>{
       const isExact=post.locZone==="exact";
       const fullOff=pinOffset(post.id);
-      const off=isExact?{dLat:fullOff.dLat*0.05,dLng:fullOff.dLng*0.05}:fullOff;
+      const zoneScale=post.locZone==="area2"?4:post.locZone==="area1"?2:1; const off=isExact?{dLat:fullOff.dLat*0.05,dLng:fullOff.dLng*0.05}:{dLat:fullOff.dLat*zoneScale,dLng:fullOff.dLng*zoneScale};
       const lat=post.lat+off.dLat;
       const lng=post.lng+off.dLng;
       const cat=gC(post.cat);
@@ -4106,7 +4108,7 @@ export default function App() {
     // Weather snapshot at posting time, never blocks the post: if the
     // fetch fails or there is no location, the post saves without it.
     const noLocation = p.locZone==="none";
-    const storedCoords = noLocation||!loc ? {lat:null,lng:null} : (p.locZone==="exact" ? {lat:loc.lat,lng:loc.lng} : blurCoords(loc.lat,loc.lng));
+    const storedCoords = noLocation||!loc ? {lat:null,lng:null} : (p.locZone==="exact" ? {lat:loc.lat,lng:loc.lng} : blurCoords(loc.lat,loc.lng,p.locZone==="area2"?2:p.locZone==="area1"?1:0.5));
     const weather = (!noLocation&&loc) ? await fetchWeather(loc.lat,loc.lng) : null;
     let dbId = Date.now();
     if(supabase && user?.id){
