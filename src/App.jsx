@@ -14,47 +14,12 @@ const C = {
 // radius in km, ds = daily shares, cl = char limit, maxDur = max post duration in hours
 // burstMins = minimum minutes between posts (burst protection)
 const TIERS = [
-  { id:"free",      name:"Free",       price:"$0",     pn:"forever", r:1,       rl:"1 km",        scope:"Block",        scopeDesc:"Your immediate surroundings",  ds:5,    cl:150,  maxDur:24,    burstMins:15, color:"#6868a0", cs:"rgba(104,104,160,.12)", icon:"◎", zoom:14, tagline:"Your block",            features:["5 shares/day","150 chars/post","Block radius","Posts last 24h","Approx. locations"] },
-  { id:"local",     name:"Local",      price:"$2.99",  pn:"/month",  r:5,       rl:"5 km",        scope:"Neighbourhood",scopeDesc:"Your local area",               ds:20,   cl:300,  maxDur:72,    burstMins:10, color:"#3ddc84", cs:"rgba(61,220,132,.12)",  icon:"◉", zoom:12, tagline:"Your neighbourhood",    features:["20 shares/day","300 chars/post","Neighbourhood radius","Posts last 3 days","Full analytics"] },
-  { id:"city",      name:"City",       price:"$6.99",  pn:"/month",  r:50,      rl:"50 km",       scope:"City",         scopeDesc:"Your city and surroundings",    ds:100,  cl:600,  maxDur:168,   burstMins:5,  color:"#ff4d6d", cs:"rgba(255,77,109,.12)",  icon:"⬡", zoom:10, tagline:"Own your city",         features:["100 shares/day","600 chars/post","City radius","Posts last 7 days","Exact pins 📍","City badge 🏙️"], hot:true },
-  { id:"country",   name:"Region",     price:"$14.99", pn:"/month",  r:500,     rl:"500 km",      scope:"Region",       scopeDesc:"Your country or region",        ds:500,  cl:1000, maxDur:720,   burstMins:3,  color:"#f5c842", cs:"rgba(245,200,66,.12)",  icon:"◈", zoom:6,  tagline:"Rule your region",      features:["500 shares/day","1,000 chars/post","Region radius","Posts last 30 days","Exact pins 📍"] },
-  { id:"continent", name:"Continent",  price:"$29.99", pn:"/month",  r:5000,    rl:"5,000 km",    scope:"Continent",    scopeDesc:"Across your continent",         ds:2000, cl:2000, maxDur:720,   burstMins:2,  color:"#ff8c42", cs:"rgba(255,140,66,.12)",  icon:"◬", zoom:4,  tagline:"Across the continent",  features:["2,000 shares/day","2,000 chars/post","Continent radius","Posts last 30 days","Exact pins 📍"] },
-  { id:"world",     name:"World",      price:"$59.99", pn:"/month",  r:Infinity,rl:"Unlimited",   scope:"World",        scopeDesc:"Everywhere, no limits",         ds:Infinity, cl:5000, maxDur:Infinity, burstMins:1, color:"#ff42d4", cs:"rgba(255,66,212,.12)", icon:"✦", zoom:2, tagline:"No limits. Everywhere.", features:["Unlimited shares","5,000 chars/post","Global reach","Posts last up to 30 days","Exact locations"] },
+  { id:"free",      name:"Free",       price:"$0",     pn:"forever", r:50,      rl:"Choose per post", scope:"50 km",      scopeDesc:"Choose reach per post",        ds:10,   cl:500,  maxDur:720,   burstMins:5,  color:"#3ddc84", cs:"rgba(61,220,132,.12)",  icon:"◎", zoom:12, tagline:"Free for everyone",     features:["10 shares/day","500 chars/post","Reach slider per post","World 1/day"] },
 ];
 const TI = Object.fromEntries(TIERS.map((t,i)=>[t.id,i]));
+// Free reach slider steps (13 Dec 2026): poster chooses per post.
+const REACH_STEPS=[{km:1,label:"1 km",desc:"People within 1 km see this in Nearby"},{km:5,label:"5 km",desc:"People within 5 km see this in Nearby"},{km:50,label:"50 km",desc:"People within 50 km see this in Nearby"},{km:500,label:"500 km",desc:"People within 500 km see this in Nearby"},{km:20000,label:"World",desc:"Everyone can see this. Maximum 1 World post per day."}];
 const gT = id => TIERS.find(t=>t.id===id)||TIERS[0];
-
-// ─── LAUNCH OFFER ─────────────────────────────────────────────
-// New accounts get Local free for 3 months from sign-up, then fall back
-// to Free unless they subscribe. The grant lives in the database, not
-// in the app: handle_new_user() sets profiles.launch_until to sign-up
-// + 3 months (see supabase-launch-offer.sql). The app only reads it and
-// derives the effective tier — it never grants a tier itself, exactly
-// like paid tiers, which only the Stripe webhook grants.
-// While the offer runs, upgrades and downgrades stay locked in
-// UpgradeScreen. After it ends, the effective tier is the paid tier
-// from profiles.tier (Free if none). No launch end date is set here:
-// new sign-ups keep getting the offer until the trigger is changed.
-const LAUNCH_TIER="local"; // the offer tier; the 3-month length lives in supabase-launch-offer.sql
-const fmtLaunchDate = d => { try{ return new Date(d).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}); }catch(e){ return ""; } };
-const launchIsActive = until => !!until && new Date(until).getTime() > Date.now();
-
-// Escape text before it goes into HTML (map popups) — post author names and
-// content come from other users, so they must never be injected raw.
-const escH = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-
-// ─── STRIPE PAYMENT LINKS (test mode) ──────────────────────────
-// Real Stripe Checkout. Tapping upgrade opens the link in a new tab;
-// the tier itself is only ever granted by the stripe-webhook Edge
-// Function after Stripe confirms payment — the app never sets a paid
-// tier on its own. client_reference_id ties the payment to the user.
-const PAYMENT_LINKS = {
-  local:     "https://buy.stripe.com/test_8x2dRadUk97k2Cf3Nv0kE00",
-  city:      "https://buy.stripe.com/test_00w4gAdUkgzM7Wz6ZH0kE01",
-  country:   "https://buy.stripe.com/test_14AcN64jK0AOfp1gAh0kE02",
-  continent: "https://buy.stripe.com/test_fZu14o17y3N06Sv5VD0kE03",
-  world:     "https://buy.stripe.com/test_9B65kEcQgerE4Kn83L0kE04",
-};
 
 // ─── POST DURATION SYSTEM ─────────────────────────────────────
 // Duration options in hours — each tier sees options up to its maxDur
@@ -164,10 +129,10 @@ const isPersonal = (post) => !post.isAd;
 // A zone is only how precise the pin looks — it no longer decides how
 // far a post travels (Dec 2026 rebuild: reach is the poster's tier).
 // Only two pin choices are offered when posting: a blurred area pin
-// (everyone) or an exact pin (City tier and above).
+// (everyone) or an exact pin (your Exact pin switch on).
 const LOC_ZONES = [
   { id:"area",   label:"Area (~500m)", desc:"Pin is blurred to your neighbourhood", icon:"◎", minTier:"free" },
-  { id:"exact",  label:"Exact spot",   desc:"Pin drops precisely here",             icon:"📍", minTier:"city" },
+  { id:"exact",  label:"Exact spot",   desc:"Pin drops precisely here",             icon:"📍", minTier:"free" },
   // Per-post choice (12 Dec 2026): post with no location even when
   // location sharing is on. No coordinates, no pin, World only.
   { id:"none",   label:"No location",  desc:"No pin, no distance. Shows in World only", icon:"🚫", minTier:"free" },
@@ -223,14 +188,6 @@ const LEGACY_CATS = [
 ];
 const gC = id => CATS.find(c=>c.id===id)||LEGACY_CATS.find(c=>c.id===id)||CATS[0];
 
-// ─── BOOSTS ──────────────────────────────────────────────────
-const BOOSTS = [
-  {id:"starter",name:"Starter",price:"$1.99",dur:"24h",mult:"2×",est:"~500 views",  color:C.green, icon:"⚡"},
-  {id:"pro",    name:"Pro",    price:"$4.99",dur:"48h",mult:"5×",est:"~2,000 views", color:C.blue,  icon:"🚀", hot:true},
-  {id:"viral",  name:"Viral",  price:"$9.99",dur:"72h",mult:"10×",est:"~8,000 views",color:C.accent,icon:"🔥"},
-  {id:"mega",   name:"Mega",   price:"$24.99",dur:"7d",mult:"50×",est:"~50,000 views",color:"#ff42d4",icon:"✦"},
-];
-
 // ─── POSTS ───────────────────────────────────────────────────
 const NOW = Date.now();
 const hrs = h => h === Infinity ? null : NOW + h * 3600000;
@@ -270,7 +227,7 @@ const INIT_CONVOS = []; // Real data comes from Supabase in step 2 — no demo d
 // ─── MOCK GROUPS ─────────────────────────────────────────────
 // Proximity groups — auto-expire when 0 active members for 24h
 // maxMembers is tier-based: Free=10, Local=30, City=100, Region=300, Continent=1000, World=∞
-const TIER_GROUP_MAX = {free:10,local:30,city:100,country:300,continent:1000,world:Infinity};
+const TIER_GROUP_MAX = {free:100,local:100,city:100,country:100,continent:100,world:100};
 
 const INIT_GROUPS = []; // Real data comes from Supabase in step 2 — no demo data.
 
@@ -499,25 +456,6 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   );
 }
 
-// ─── CHECKOUT MODAL ───────────────────────────────────────────
-// Boosts are NOT live yet. This modal only explains that — it never
-// collects card details and never pretends a payment succeeded.
-// Tier upgrades use real Stripe Payment Links instead (see PAYMENT_LINKS).
-function Checkout({item,onClose}) {
-  return (
-    <div className="mb" onClick={onClose} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-      <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:34}}>
-        <div style={{textAlign:"center",padding:"28px 0"}}>
-          <div style={{fontSize:48,marginBottom:10}}>⏳</div>
-          <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:19,marginBottom:5}}>Payments coming soon</div>
-          <div style={{color:C.muted,fontSize:13,lineHeight:1.6}}>{item.name} ({item.price}) is not available to buy yet.<br/>Paid upgrades will be switched on once secure Stripe payments are connected. No card details are collected here.</div>
-        </div>
-        <Btn onClick={onClose} style={{width:"100%",padding:12}}>Got it</Btn>
-      </div>
-    </div>
-  );
-}
-
 // ─── REPORT MODAL ─────────────────────────────────────────────
 function ReportModal({postId,onClose}) {
   const [r,setR]=useState("");
@@ -656,7 +594,6 @@ function ViewersModal({post,onClose,userId}) {
 function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,onDeleteComment,userId,onShowLikers,onLikeComment,onShowViewers}) {
   const [liked,setLiked]=useState(p.likedByMe||false);
   const [txt,setTxt]=useState("");
-  const [showMembers,setShowMembers]=useState(false);
   const [report,setReport]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(false);
   const [confirmCommentDelete,setConfirmCommentDelete]=useState(null); // comment id awaiting delete confirm, or null
@@ -1557,6 +1494,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
   const [locZone,setLocZone]=useState(availableZones.some(z=>z.id===preferredZone)?preferredZone:(availableZones[0]?.id||"area"));
   const [showZonePicker,setShowZonePicker]=useState(false);
   const [notifyNearby,setNotifyNearby]=useState(false);
+  const [reachIdx,setReachIdx]=useState(1); // default 5 km
   const [phase,setPhase]=useState("form"); // form | posting | shared
   const zone=gZ(locZone);
 
@@ -1593,7 +1531,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
     // after 700ms whatever happened, so a failed photo post looked
     // posted and then never appeared (13 Dec 2026).
     try{
-      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
+      const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby,reachKm:locZone==="none"?20000:REACH_STEPS[reachIdx].km,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
       if(result&&result.ok===false){ setPhase("form"); setLinkErr(result.error||"Your post could not be saved. Please try again."); return; }
       setPhase("shared");
       setTimeout(()=>onClose(),2600);
@@ -1622,7 +1560,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
           <div style={{display:"flex",justifyContent:"space-between",marginBottom:5}}><span style={{fontSize:11,color:C.muted}}>Daily shares</span><span style={{fontSize:11,color:t.ds===Infinity||sharesUsed<t.ds*0.8?C.green:C.accent,fontWeight:600}}>{t.ds===Infinity?"∞ Unlimited":`${sharesUsed} / ${t.ds}`}</span></div>
           {t.ds!==Infinity&&<div style={{height:3,background:C.border,borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",borderRadius:2,background:sharesUsed/t.ds>.8?C.accent:C.green,width:`${Math.min(100,(sharesUsed/t.ds)*100)}%`,transition:"width .3s"}}/></div>}
         </div>
-        {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. Upgrade for more shares.</div>}
+        {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. You can share again tomorrow.</div>}
         {/* Type selector */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:7,marginBottom:12}}>
           {types.map(([id,ico,lbl])=><button key={id} onClick={()=>{setType(id);setImgSrc(null);setLinkErr("");}} style={{padding:"8px 4px",borderRadius:9,cursor:"pointer",border:`1px solid ${type===id?C.accent:C.border}`,background:type===id?C.aS:C.surface,color:type===id?C.accent:C.muted,fontSize:10,fontWeight:600,fontFamily:"Syne,sans-serif",display:"flex",flexDirection:"column",alignItems:"center",gap:2}}><span style={{fontSize:14}}>{ico}</span>{lbl}</button>)}
@@ -1717,18 +1655,27 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
             </div>
           )}
         </div>
+        {/* ── REACH SLIDER (free) ─────────────────────────────── */}
+        {locZone!=="none"&&(
+          <div style={{marginBottom:14}}>
+            <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>📡 HOW FAR SHOULD THIS POST TRAVEL?</div>
+            <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8}}>
+                <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,color:C.teal}}>{REACH_STEPS[reachIdx].label}</span>
+                <span style={{fontSize:11,color:C.muted}}>Free</span>
+              </div>
+              <input type="range" min={0} max={REACH_STEPS.length-1} step={1} value={reachIdx} onChange={e=>setReachIdx(Number(e.target.value))} aria-label="Post reach" style={{width:"100%",accentColor:C.teal,height:28,cursor:"pointer"}}/>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.muted,marginTop:2}}>
+                {REACH_STEPS.map((r,i)=><span key={r.label} style={{color:i===reachIdx?C.teal:C.muted,fontWeight:i===reachIdx?700:400}}>{r.label}</span>)}
+              </div>
+              <div style={{fontSize:11,color:C.muted,marginTop:8,lineHeight:1.5}}>{REACH_STEPS[reachIdx].desc}</div>
+            </div>
+          </div>
+        )}
         {/* ── POST DURATION ──────────────────────────────────── */}
         <div style={{marginBottom:14}}>
           <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>⏱ POST DURATION</div>
           {/* Upgrade nudge when this category can outlive the tier */}
-          {showDurNudge&&(
-            <div style={{background:"rgba(245,200,66,.08)",border:"1px solid rgba(245,200,66,.25)",borderRadius:9,padding:"9px 12px",marginBottom:9,display:"flex",gap:8,alignItems:"flex-start"}}>
-              <span style={{fontSize:13,flexShrink:0}}>💡</span>
-              <div style={{fontSize:11,color:C.gold,lineHeight:1.5}}>
-                <b>{CATS.find(c=>c.id===cat)?.l}</b> posts typically need more than {durLabel(tierMax)}. Upgrade to {nextTier.name} to keep this post active for up to {durLabel(nextTier.maxDur)}.
-              </div>
-            </div>
-          )}
           <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
             {durOptions.map(d=>{
               const selected=durH===d.h;
@@ -1749,8 +1696,8 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy}) {
             </div>
           )}
         </div>
-        {/* Notify nearby people — City Mayor+ only */}
-        {TI[tier]>=TI["city"]&&locZone!=="none"&&(
+        {/* Notify nearby people */}
+        {locZone!=="none"&&(
           <div style={{background:notifyNearby?"rgba(245,200,66,.08)":C.surface,border:`1px solid ${notifyNearby?"rgba(245,200,66,.3)":C.border}`,borderRadius:11,padding:"11px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:12,transition:"all .2s"}}>
             <span style={{fontSize:18,flexShrink:0}}>📡</span>
             <div style={{flex:1}}>
@@ -1884,81 +1831,32 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       {isReady&&<button type="button" onClick={seeAllPins} style={{position:"absolute",top:12,right:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(10px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"8px 12px",cursor:"pointer",color:C.text,fontSize:12,fontWeight:700,fontFamily:"DM Sans,sans-serif"}}>🌍 See all pins</button>}
       {isReady&&<div style={{position:"absolute",bottom:14,right:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(10px)",border:`1px solid ${t.color}55`,borderRadius:10,padding:"7px 12px",display:"flex",alignItems:"center",gap:7}}>
         <span style={{fontSize:13,color:t.color}}>{t.icon}</span>
-        <span style={{fontSize:11,fontWeight:700,fontFamily:"Syne,sans-serif",color:t.color}}>{t.scope}</span>
+        <span style={{fontSize:11,fontWeight:700,fontFamily:"Syne,sans-serif",color:t.color}}>All pins</span>
       </div>}
       {isReady&&<div style={{position:"absolute",bottom:14,left:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(8px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"9px 12px"}}>
         {[[C.green,"You"],[C.accent,"Post"]].map(([col,l])=><div key={l} style={{display:"flex",alignItems:"center",gap:7,fontSize:11,color:C.muted,marginBottom:4}}><span style={{width:7,height:7,borderRadius:"50%",background:col,display:"inline-block",flexShrink:0}}/>{l}</div>)}
-        <div style={{borderTop:`1px solid ${C.border}`,marginTop:3,paddingTop:5,fontSize:10,color:C.gold}}>✦ Exact pins = Premium</div>
+        <div style={{borderTop:`1px solid ${C.border}`,marginTop:3,paddingTop:5,fontSize:10,color:C.gold}}>📍 Exact pins when chosen</div>
       </div>}
-    </div>
-  );
-}
-
-// ─── BOOST SCREEN ─────────────────────────────────────────────
-function BoostScreen({posts,tier}) {
-  const [checkout,setCheckout]=useState(null);
-  const [boosted,setBoosted]=useState({});
-  const [selectedPost,setSelectedPost]=useState(null);
-  const unlocked=posts; // no locked posts any more: every post is visible to every tier within its reach
-
-  return (
-    <div style={{padding:"18px 14px 100px"}}>
-      <div style={{marginBottom:18}}>
-        <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:20,marginBottom:4}}>Boost Posts</div>
-        <div style={{color:C.muted,fontSize:13}}>Amplify your reach · Pay once, see results fast</div>
-      </div>
-      {/* Select post to boost */}
-      <div style={{marginBottom:18}}>
-        <div style={{fontSize:11,color:C.muted,fontWeight:600,marginBottom:8}}>SELECT POST TO BOOST</div>
-        <div style={{display:"flex",flexDirection:"column",gap:7}}>
-          {unlocked.slice(0,4).map(p=>(
-            <button key={p.id} onClick={()=>setSelectedPost(selectedPost===p.id?null:p.id)} style={{background:selectedPost===p.id?C.aS:C.surface,border:`1px solid ${selectedPost===p.id?C.accent:C.border}`,borderRadius:10,padding:"10px 13px",cursor:"pointer",textAlign:"left",transition:"all .2s",display:"flex",alignItems:"center",gap:10}}>
-              <Av av={p.av} avatar={p.avatar} style={{width:32,height:32,borderRadius:9,background:`linear-gradient(135deg,${C.accent},${C.purple})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,fontWeight:700,flexShrink:0}}/>
-              <div style={{flex:1,minWidth:0}}>
-                <div style={{fontSize:12,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.content.slice(0,50)}…</div>
-                <div style={{fontSize:10,color:C.muted,marginTop:2}}>👁 {p.views} · ❤️ {p.likes} {boosted[p.id]?<span style={{color:C.orange}}>🚀 Active boost</span>:""}</div>
-              </div>
-              {selectedPost===p.id&&<span style={{color:C.accent,fontSize:16}}>✓</span>}
-            </button>
-          ))}
-        </div>
-      </div>
-      {/* Boost packages */}
-      <div style={{fontSize:11,color:C.muted,fontWeight:600,marginBottom:10}}>BOOST PACKAGE</div>
-      <div style={{display:"flex",flexDirection:"column",gap:10}}>
-        {BOOSTS.map(b=>(
-          <div key={b.id} style={{background:b.hot?C.aS:C.card,border:`1px solid ${b.hot?C.accent:C.border}`,borderRadius:14,padding:"14px 16px",position:"relative",boxShadow:b.hot?`0 0 24px ${C.aG}`:""}} >
-            {b.hot&&<div style={{position:"absolute",top:-1,right:14,background:C.accent,color:"#08080e",borderRadius:"0 0 7px 7px",padding:"2px 10px",fontSize:9,fontWeight:700,fontFamily:"Syne,sans-serif"}}>POPULAR</div>}
-            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:10}}>
-              <div style={{width:38,height:38,borderRadius:10,background:`${b.color}20`,border:`1px solid ${b.color}44`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18}}>{b.icon}</div>
-              <div style={{flex:1}}>
-                <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14}}>{b.name} <span style={{color:b.color,fontSize:12}}>· {b.mult} reach</span></div>
-                <div style={{color:C.muted,fontSize:12,marginTop:2}}>{b.dur} active · {b.est}</div>
-              </div>
-              <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,color:b.hot?C.accent:C.text}}>{b.price}</div>
-            </div>
-            <button onClick={()=>{if(!selectedPost)return;setCheckout({name:`${b.name} Boost`,desc:`${b.mult} reach · ${b.dur}`,price:b.price,msg:`Your post is now boosted ${b.mult} for ${b.dur}!`,features:[`${b.mult} visibility multiplier`,`${b.est} estimated`,`Active for ${b.dur}`]});}}
-              style={{width:"100%",padding:"9px 0",border:"none",borderRadius:9,cursor:selectedPost?"pointer":"not-allowed",background:selectedPost?b.color:`${b.color}50`,color:"#08080e",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",opacity:selectedPost?1:.6}}>
-              {selectedPost?"Boost Now →":"Select a post first"}
-            </button>
-          </div>
-        ))}
-      </div>
-      {checkout&&<Checkout item={checkout} onClose={()=>setCheckout(null)} onOk={()=>{setBoosted(b=>({...b,[selectedPost]:true}));}}/>}
     </div>
   );
 }
 
 // ─── NOTIFICATIONS SCREEN ────────────────────────────────────
-function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMarkAllRead}) {
+function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMarkAllRead,onClearAlerts}) {
   const unreadActivity=notifs.filter(n=>n.unread).length;
+  const [confirmClear,setConfirmClear]=useState(false);
 
   return(
     <div style={{padding:"0 0 100px"}}>
       <div style={{padding:"14px 14px 0"}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
             <span style={{color:C.muted,fontSize:12}}>{unreadActivity} unread</span>
-            {unreadActivity>0&&<button onClick={onMarkAllRead} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 10px",color:C.muted,cursor:"pointer",fontSize:11}}>Mark all read</button>}
+            <span style={{display:"flex",gap:7}}>
+              {unreadActivity>0&&<button onClick={onMarkAllRead} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 10px",color:C.muted,cursor:"pointer",fontSize:11}}>Mark all read</button>}
+              {notifs.length>0&&(confirmClear
+                ?<button onClick={()=>{setConfirmClear(false);onClearAlerts&&onClearAlerts();}} style={{background:"#ff4d6d",border:"none",borderRadius:7,padding:"4px 10px",color:"white",cursor:"pointer",fontSize:11,fontWeight:700}}>Tap again to clear all</button>
+                :<button onClick={()=>setConfirmClear(true)} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 10px",color:C.muted,cursor:"pointer",fontSize:11}}>Clear all</button>)}
+            </span>
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:7}}>
             {notifs.length===0&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"20px 15px",textAlign:"center"}}>
@@ -1984,81 +1882,6 @@ function NotifsScreen({bprefs,onOpenBroadcastSettings,notifs=[],onOpenNotif,onMa
   );
 }
 
-// ─── UPGRADE SCREEN ───────────────────────────────────────────
-function UpgradeScreen({tier,user,onRefreshTier,launchUntil,isLaunchOffer}) {
-  const [sel,setSel]=useState(null);
-  const [pendingTier,setPendingTier]=useState(null);
-  const ci=TI[tier]||0;
-  const launchDate=isLaunchOffer?fmtLaunchDate(launchUntil):"";
-  const rings=[{label:"1km",r:14,tid:"free"},{label:"5km",r:24,tid:"local"},{label:"50km",r:35,tid:"city"},{label:"500km",r:46,tid:"country"},{label:"5Kkm",r:57,tid:"continent"},{label:"🌍",r:68,tid:"world"}];
-  return (
-    <div style={{paddingBottom:100}}>
-      <div style={{background:`linear-gradient(180deg,rgba(255,66,212,.07) 0%,${C.bg} 100%)`,padding:"24px 16px 18px",textAlign:"center",borderBottom:`1px solid ${C.border}`}}>
-        <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:24,marginBottom:5,letterSpacing:-.5}}>How far will you <span style={{color:C.accent}}>reach?</span></div>
-        <div style={{color:C.muted,fontSize:13,marginBottom:20}}>Walk into a radius → posts appear. Walk out → they disappear.</div>
-        {/* Radar */}
-        <div style={{position:"relative",width:150,height:150,margin:"0 auto 10px"}}>
-          <svg viewBox="0 0 150 150" style={{position:"absolute",inset:0,width:"100%",height:"100%"}}>
-            {rings.map(r=>{const t=gT(r.tid);const active=TI[r.tid]<=ci;return <circle key={r.tid} cx={75} cy={75} r={r.r} fill="none" stroke={active?t.color:C.border} strokeWidth={active?1.5:.6} opacity={active?.7:.3} strokeDasharray={active?"none":"4 3"}/>;} )}
-          </svg>
-          <div style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",width:12,height:12,borderRadius:"50%",background:C.green,boxShadow:`0 0 10px ${C.green}`}}/>
-          {rings.map(r=>{const angle=-48+(TI[r.tid]*22);const rad=angle*(Math.PI/180);const x=75+r.r*Math.cos(rad);const y=75+r.r*Math.sin(rad);const t=gT(r.tid);const active=TI[r.tid]<=ci;return <div key={r.tid} style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",fontSize:7,color:active?t.color:C.muted,fontWeight:700,fontFamily:"Syne,sans-serif",whiteSpace:"nowrap",opacity:active?1:.4}}>{r.label}</div>;})}
-        </div>
-        <div style={{fontSize:11,color:C.muted}}>Current: <span style={{color:gT(tier).color,fontWeight:700}}>{gT(tier).name}</span> · {gT(tier).rl}</div>
-        {isLaunchOffer&&<div style={{margin:"12px auto 0",maxWidth:340,background:"rgba(61,220,132,.12)",border:"1px solid rgba(61,220,132,.35)",borderRadius:12,padding:"10px 13px",fontSize:12,color:C.green,lineHeight:1.5,textAlign:"left"}}>🎉 <b>Launch offer — Local free until {launchDate}.</b><br/>Plans are locked while the offer runs. You can upgrade or downgrade after {launchDate}, and Local ends then unless you subscribe.</div>}
-      </div>
-      <div style={{padding:"16px 14px",display:"flex",flexDirection:"column",gap:10}}>
-        {TIERS.map((t,i)=>{
-          const isCur=t.id===tier,isSel=sel===t.id,isPast=i<ci;
-          const locked=isLaunchOffer; // launch offer: no upgrade or downgrade while it runs
-          return (
-            <div key={t.id} onClick={()=>!locked&&!isCur&&!isPast&&setSel(isSel?null:t.id)}
-              style={{background:isCur||isSel?t.cs:C.card,border:`1px solid ${isCur||isSel?t.color:C.border}`,borderRadius:18,padding:18,cursor:(locked||isCur||isPast)?"default":"pointer",position:"relative",overflow:"hidden",opacity:isPast?.4:1,boxShadow:isSel?`0 0 28px ${t.color}44`:isCur?`0 0 18px ${t.color}22`:""}}>
-              {(isCur||isSel)&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,background:`linear-gradient(90deg,transparent,${t.color},transparent)`}}/>}
-              {t.hot&&!isCur&&<div style={{position:"absolute",top:-1,right:13,background:t.color,color:"#08080e",borderRadius:"0 0 7px 7px",padding:"2px 10px",fontSize:9,fontWeight:700,fontFamily:"Syne,sans-serif"}}>POPULAR</div>}
-              <div style={{display:"flex",alignItems:"flex-start",gap:12,marginBottom:(isSel||isCur)?12:0}}>
-                <div style={{width:42,height:42,borderRadius:12,flexShrink:0,background:t.cs,border:`1px solid ${t.color}44`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,color:t.color}}>{t.icon}</div>
-                <div style={{flex:1,minWidth:0}}>
-                  <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:2,flexWrap:"wrap"}}>
-                    <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:16}}>{t.name}</span>
-                    {isCur&&<span style={{background:t.cs,color:t.color,border:`1px solid ${t.color}44`,borderRadius:5,padding:"1px 7px",fontSize:9,fontWeight:700,fontFamily:"Syne,sans-serif"}}>CURRENT</span>}
-                  </div>
-                  <div style={{color:C.muted,fontSize:11}}>{t.tagline}</div>
-                  <div style={{display:"flex",gap:9,marginTop:3,flexWrap:"wrap",alignItems:"center"}}>
-                    <span style={{color:t.color,fontSize:12,fontWeight:700}}>{t.icon} {t.scope}</span>
-                    <span style={{color:C.muted,fontSize:10}}>· {t.rl}</span>
-                    <span style={{color:C.muted,fontSize:11}}>· {t.ds===Infinity?"∞":t.ds} shares/day</span>
-                  </div>
-                </div>
-                <div style={{textAlign:"right",flexShrink:0}}>
-                  <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:18,color:isCur?t.color:C.text}}>{t.price}</div>
-                  <div style={{color:C.muted,fontSize:10}}>{t.pn}</div>
-                </div>
-              </div>
-              {(isSel||isCur)&&<div style={{display:"flex",flexDirection:"column",gap:5,marginBottom:12,borderTop:`1px solid ${t.color}22`,paddingTop:12}}>{t.features.map(f=><div key={f} style={{fontSize:12,color:C.muted,display:"flex",alignItems:"flex-start",gap:8}}><span style={{color:t.color,flexShrink:0,marginTop:1}}>✓</span>{f}</div>)}</div>}
-              {locked&&!isCur&&<div style={{width:"100%",padding:"10px 0",borderRadius:10,background:C.surface,border:`1px solid ${C.border}`,color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,textAlign:"center"}}>🔒 Locked until {launchDate}</div>}
-              {!locked&&!isCur&&!isPast&&<button onClick={e=>{e.stopPropagation();const base=PAYMENT_LINKS[t.id];if(!base)return;const q=new URLSearchParams();if(user?.id)q.set("client_reference_id",user.id);if(user?.email)q.set("prefilled_email",user.email);window.open(base+"?"+q.toString(),"_blank","noopener");setPendingTier(t);}}
-                style={{width:"100%",padding:"10px 0",border:"none",borderRadius:10,cursor:"pointer",background:isSel?t.color:t.cs,color:isSel?"#08080e":t.color,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,transition:"all .2s",boxShadow:isSel?`0 4px 16px ${t.color}55`:""}}>{isSel?"Confirm Upgrade →":`Upgrade to ${t.name}`}</button>}
-              {isCur&&<div style={{textAlign:"center",color:t.color,fontSize:12,fontWeight:600,fontFamily:"Syne,sans-serif",padding:"5px 0"}}>{locked?`✓ Your launch plan — free until ${launchDate}`:"✓ Your current plan"}</div>}
-            </div>
-          );
-        })}
-      </div>
-      {pendingTier&&<div className="mb" onClick={()=>setPendingTier(null)} style={{position:"fixed",inset:0,zIndex:1200,background:"rgba(0,0,0,.88)",backdropFilter:"blur(8px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-        <div className="ms" onClick={e=>e.stopPropagation()} style={{width:"100%",maxWidth:480,background:C.card,borderRadius:"20px 20px 0 0",border:`1px solid ${C.border}`,padding:22,paddingBottom:34}}>
-          <div style={{textAlign:"center",padding:"10px 0 16px"}}>
-            <div style={{fontSize:40,marginBottom:10}}>💳</div>
-            <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:19,marginBottom:5}}>Checkout opened</div>
-            <div style={{color:C.muted,fontSize:13,lineHeight:1.6}}>Finish your {pendingTier.name} payment ({pendingTier.price}/month) on Stripe's secure page. Your card details are only entered there, never in ShareMe.<br/>Once paid, your tier switches on automatically.</div>
-          </div>
-          <Btn onClick={async()=>{if(onRefreshTier)await onRefreshTier();setPendingTier(null);}} style={{width:"100%",padding:12}}>I've paid — check my tier</Btn>
-          <div onClick={()=>setPendingTier(null)} style={{textAlign:"center",color:C.muted,fontSize:12,marginTop:12,cursor:"pointer"}}>Not yet — close</div>
-        </div>
-      </div>}
-    </div>
-  );
-}
-
 // ─── PROFILE SCREEN ───────────────────────────────────────────
 
 // ─── LEGAL PAGES ──────────────────────────────────────────────
@@ -2066,12 +1889,12 @@ function UpgradeScreen({tier,user,onRefreshTier,launchUntil,isLaunchOffer}) {
 // actually does today; update it whenever behaviour changes.
 const LEGAL = {
   terms: {title:"Terms of Service", updated:"13 December 2026", sections:[
-    ["1. What ShareMe is","ShareMe is a location-based sharing app. People share posts, photos, events and offers that others can discover nearby, on a map, or around the world, depending on the subscription tier.\n\nShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com."],
+    ["1. What ShareMe is","ShareMe is a location-based sharing app. People share posts, photos, events and offers that others can discover nearby, on a map, or around the world, depending on the reach the poster chooses.\n\nShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com."],
     ["2. Who can use ShareMe","You must be at least 16 years old to create an account. When you sign up, you must tick the confirmation that you are at least 16 and agree to these Terms and the Privacy Policy. We record the date and Terms version of that confirmation. If we learn that an account belongs to someone under 16 or that the confirmation was false, we may close the account."],
     ["3. Your account","You are responsible for keeping your sign-in details safe and for everything done through your account. Tell us straight away if you believe your account has been used without your permission. We may suspend or close accounts that break these terms."],
     ["4. What you share","You are responsible for what you post. You must not share anything illegal, misleading, or harmful, including hate speech, harassment, threats, explicit sexual content involving anyone under 18, spam, scams, or content that infringes someone else's rights.\n\nYou keep ownership of what you post. By posting, you give ShareMe a licence to display it to other users as the app is designed to do, for as long as the post is live."],
-    ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin on a tier that allows it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
-    ["6. Subscriptions and payments","Some features are paid. Payments are processed securely by Stripe: you pay on Stripe's own checkout page, never by typing card details into ShareMe, and you will see the price, billing period and renewal terms before you pay.\n\nLaunch offer: new accounts get Local free for 3 months from sign-up. The expiry date is shown in the app, on your Profile and on the Upgrade screen. You cannot upgrade or downgrade while the offer runs. When it ends, your account returns to Free unless you subscribe to a paid plan.\n\nPaid subscriptions are monthly, renew automatically at the price shown at checkout until you cancel, and cancellation stops the next renewal while keeping access until the end of the period already paid for. The free Local launch offer does not convert into a paid subscription by itself. Refunds follow EU consumer law; contact us if a charge looks wrong."],
+    ["5. Location and safety","ShareMe uses your location only to show you what is nearby and, when you post, to attach the location zone you choose. Your exact position is never shown to other users unless you choose an exact pin when you choose it.\n\nMeeting people you find through ShareMe is your own choice. Meet in public places, tell someone where you are going, and never share your home address, live location, or financial details with strangers."],
+    ["6. Free service","ShareMe is free to use. There are no subscriptions or payments in the app. Fair-use limits apply, including daily post limits and one World-reach post per day, to stop spam and abuse."],
     ["7. Copyright complaints","If you believe content on ShareMe infringes your copyright, email tarekhelayil@hotmail.com with your contact details, a description and location of the work, the ShareMe post or account involved, and a statement that you believe in good faith that the use is not authorised. We will review promptly and may remove content or restrict repeat infringers. If your content was removed and you believe this was a mistake, contact us with the details."],
     ["8. Content moderation","Before a post goes live it is automatically checked for explicit, violent or drug-related content. Posts the check cannot decide on are held for a human review. We may also remove content or restrict accounts that break these terms, or where we receive a valid complaint or legal request. If your content is removed, you can contact us to ask why."],
     ["9. Availability and liability","ShareMe is provided as it is. We work to keep it running, but we do not guarantee it will always be available or error free. Nothing in these terms limits rights you have under EU or Greek consumer law that cannot be limited."],
@@ -2080,9 +1903,9 @@ const LEGAL = {
   ]},
   privacy: {title:"Privacy Policy", updated:"13 December 2026", sections:[
     ["1. Who we are","ShareMe is operated by Tareq Helayil, based in Athens, Greece. Contact: tarekhelayil@hotmail.com. We are the data controller for your personal data under the EU General Data Protection Regulation (GDPR)."],
-    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. When you post, we also store the approximate location where the post was made, so its pin stays in the same place on the map; other users see that pin slightly offset for Area posts; if you deliberately choose Exact spot on an eligible tier, the pin is placed at the post location.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
+    ["2. Data we collect","Account: your email address and the name you choose, plus your sign-in provider (Google or email).\n\nProfile: your bio, links and settings you choose to add.\n\nContent: posts, photos, comments, likes and messages you create, including the location zone and duration you choose for each post.\n\nLocation: your device location is used to find what is nearby and, when Free to Chat is on, to show you to people nearby. Your most recent location is stored on our server for this, but other users only ever see a distance band (such as Very close or Nearby), never your coordinates or exact position. When you post, we also store the approximate location where the post was made, so its pin stays in the same place on the map; other users see that pin slightly offset for Area posts; if you deliberately choose Exact spot when you choose it, the pin is placed at the post location.\n\nTechnical: basic usage and error information needed to run and secure the service, and the sign-in session that keeps you logged in."],
     ["3. How we use your data","We use your data to run ShareMe: to create and secure your account, show you nearby content, store and display your posts, and let you message other users. The legal basis is performing our contract with you and, where relevant, your consent. We also use it to keep the service safe, fix problems, and meet legal duties. We do not sell your personal data and we do not show you advertising based on profiling."],
-    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, Stripe to process payments, and Sightengine to automatically check post text and photos for explicit, violent or drug-related content before they go live; Sightengine only receives the post text and photo for that check. When you view embedded or linked content, services such as YouTube, Instagram, Spotify, SoundCloud, OpenStreetMap, Google Maps, Netflix and Open-Meteo may receive your IP address and browser information under their own privacy policies. Link preview checks may send the shared public link to our preview and safety providers. Fonts and map software are bundled with ShareMe and are not loaded from Google Fonts or unpkg. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
+    ["4. Who we share it with","Your posts are visible to other ShareMe users as the app is designed to show them.\n\nWe use Supabase to host the app's database, authentication and photo storage, Sightengine to automatically check post text and photos for explicit, violent or drug-related content before they go live; Sightengine only receives the post text and photo for that check. When you view embedded or linked content, services such as YouTube, Instagram, Spotify, SoundCloud, OpenStreetMap, Google Maps, Netflix and Open-Meteo may receive your IP address and browser information under their own privacy policies. Link preview checks may send the shared public link to our preview and safety providers. Fonts and map software are bundled with ShareMe and are not loaded from Google Fonts or unpkg. These providers process data only on our instructions and under contracts that meet GDPR requirements. We do not share your data with anyone else except where the law requires it."],
     ["5. Where your data is stored","Your data is stored by Supabase on servers in the European Union. If a provider ever transfers data outside the EU, it must do so under safeguards required by EU law."],
     ["6. How long we keep it","Posts are kept until they expire or you delete them. Your account data is kept while your account exists and deleted after you ask us to close it, except where the law requires us to keep something longer, for example for tax or fraud records."],
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time. You can download a copy of your data yourself from your Profile (Download my data).\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
@@ -2258,8 +2081,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
     if(!showList) return null;
     if(showList==="reach") return (
       <div style={{fontSize:13,color:C.muted,lineHeight:1.6,padding:"4px 2px"}}>
-        Your posts travel up to <b style={{color:C.text}}>{t.r===Infinity?"everywhere in the world":t.r+" km"}</b> from where you post them, on your {t.name||tier} plan. A post travels as far as its poster paid for.
-        <button onClick={()=>onTab("upgrade")} style={{display:"block",marginTop:10,background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"8px 12px",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>See plans ›</button>
+        ShareMe is <b style={{color:C.text}}>free</b>. Choose how far each post travels with the reach slider when you post: 1 km, 5 km, 50 km, 500 km or World.
       </div>
     );
     if(showList==="comments") return (
@@ -2319,7 +2141,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             </div>
             <div style={{color:C.muted,fontSize:12,marginTop:2,display:"flex",alignItems:"center",gap:5}}><span>{pi[user.provider]||"👤"}</span><span>via {pl[user.provider]||"Social"}</span></div>
             <div style={{marginTop:8}}><TBadge id={tier} lg/></div>
-            {isLaunchOffer&&<div style={{marginTop:8,fontSize:12,color:C.green,lineHeight:1.5}}>🎉 Local free until {fmtLaunchDate(launchUntil)} · Launch offer</div>}
           </div>
           <div style={{display:"flex",gap:6,flexShrink:0}}>
             {editing&&<button onClick={()=>{setNickname(profile?.username||"");setBio(profile?.bio||"");setWebsite(profile?.website||"");setInstagram(profile?.instagram||"");setTwitter(profile?.twitter||"");setFacebook(profile?.facebook||"");setProfileError(null);setEditing(false);}} disabled={savingProfile} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 10px",cursor:"pointer",color:C.muted,fontSize:11,fontFamily:"Syne,sans-serif",fontWeight:600}}>Cancel</button>}
@@ -2361,7 +2182,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             {key:"likes",   icon:"❤️",label:"Total likes",    value:String(statLikes),   color:C.accent},
             {key:"comments",icon:"💬",label:"Comments",        value:String(statComments),color:C.purple},
             {key:"views",   icon:"👁", label:"Total views",    value:String(statViews),   color:C.blue},
-            {key:"reach",   icon:"◉", label:"Max reach",      value:t.r===Infinity?"∞ World":`${t.r} km`, color:C.green},
+            {key:"reach",   icon:"◉", label:"Max reach (slider)",      value:"World", color:C.green},
             {key:"active",  icon:"⚡",label:"Active posts",   value:String(activePosts.length), color:C.orange},
           ].map(s=>(
             <button key={s.key} onClick={()=>setShowList(showList===s.key?null:s.key)} style={{background:C.card,border:`1px solid ${showList===s.key?s.color:C.border}`,borderRadius:13,padding:"13px 14px",display:"flex",alignItems:"center",gap:11,cursor:"pointer",textAlign:"left",fontFamily:"DM Sans,sans-serif"}}>
@@ -2413,7 +2234,6 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         <button onClick={()=>setLegal("terms")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>📄 Terms of Service</button>
         <button onClick={()=>setLegal("privacy")} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🔒 Privacy Policy</button>
       </div>
-      <button onClick={()=>onTab("upgrade")} className="btn-primary" style={{width:"100%",padding:13,borderRadius:11,background:`linear-gradient(135deg,${C.accent},${C.purple})`,border:"none",color:"white",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:`0 4px 14px ${C.aG}`}}>Upgrade Plan ✦</button>
       <div style={{display:"flex",gap:9,marginTop:10}}>
         <button onClick={async()=>{ if(onSignOut) await onSignOut(); else if(supabase) await supabase.auth.signOut({scope:"local"}); }} style={{flex:1,padding:12,borderRadius:11,background:C.card,border:`1px solid ${C.border}`,color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,cursor:"pointer"}}>🚪 Sign out</button>
       </div>
@@ -2679,7 +2499,6 @@ function MetricsScreen({tier}) {
           </div>
         );})}
       </div>
-      {tier==="free"&&<div style={{background:`linear-gradient(135deg,${C.gS},rgba(123,47,255,.08))`,border:"1px solid rgba(245,200,66,.2)",borderRadius:14,padding:14,display:"flex",gap:11}}><span style={{fontSize:20,flexShrink:0}}>✦</span><div><div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13,color:C.gold,marginBottom:3}}>Unlock advanced analytics</div><div style={{fontSize:12,color:C.muted,lineHeight:1.6}}>Upgrade to see demographic data, hourly reach, and click-through rates.</div></div></div>}
     </div>
   );
 }
@@ -2773,10 +2592,10 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
         desc="When on, you appear in nearby people's Chat tab. Turn off to be completely invisible while still browsing."
         value={settings.freeToChat} onChange={save("freeToChat")}/>
 
-      <Row icon="⚠️" title="Exact pin (City tier and above)"
-        desc="Lets you choose Exact spot when posting, so the pin drops precisely where you post instead of being blurred to the area. Needs the City tier or above, and this switch on."
-        value={settings.allowExactPin && TI[tier]>=TI["city"]}
-        onChange={v=>{if(TI[tier]<TI["city"])return;save("allowExactPin")(v);}}
+      <Row icon="⚠️" title="Exact pin"
+        desc="Lets you choose Exact spot when posting, so the pin drops precisely where you post instead of being blurred to the area. Needs this switch on."
+        value={!!settings.allowExactPin}
+        onChange={v=>save("allowExactPin")(v)}
         warn="Exact pins reveal a specific location. Consider whether this is safe for personal posts."/>
 
       {/* Data note */}
@@ -2846,18 +2665,19 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
             </div>
           )}
 
-          {/* Public stats — tappable, they sort the post list below */}
+          {/* Public stats — totals only. Other people see the numbers,
+              never who liked or commented. */}
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:9,marginBottom:14,paddingTop:10,borderTop:`1px solid ${C.border}`}}>
             {[
               {key:"posts",    icon:"📝", label:"Posts",    value:userPosts.length, color:t.color},
               {key:"likes",    icon:"❤️", label:"Likes",    value:totalLikes,       color:C.accent},
               {key:"comments", icon:"💬", label:"Comments", value:totalComments,    color:C.purple},
             ].map(s=>(
-              <button key={s.key} onClick={()=>setSortBy(s.key)} style={{background:C.surface,border:`1px solid ${sortBy===s.key?s.color:"transparent"}`,borderRadius:11,padding:"10px 8px",textAlign:"center",cursor:"pointer",fontFamily:"DM Sans,sans-serif"}}>
+              <div key={s.key} style={{background:C.surface,border:"1px solid transparent",borderRadius:11,padding:"10px 8px",textAlign:"center",fontFamily:"DM Sans,sans-serif"}}>
                 <div style={{fontSize:16,marginBottom:3}}>{s.icon}</div>
                 <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:16,color:s.color}}>{s.value}</div>
                 <div style={{color:C.muted,fontSize:10,marginTop:2}}>{s.label}</div>
-              </button>
+              </div>
             ))}
           </div>
 
@@ -2874,7 +2694,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
               {/* The Free tier's reach is called a "block", but a bare
                   "Block" here looked like a block-user button and users
                   tapped it. Say "Block radius" so it reads as a reach. */}
-              <span style={{fontSize:12,color:C.muted}}>{t.id==="free"?"Block radius":t.scope}</span>
+              <span style={{fontSize:12,color:C.muted}}>Chat range 50 km</span>
             </div>
           )}
         </div>
@@ -2925,8 +2745,9 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
           </div>
         )}
 
-        {/* Their posts */}
-        <div style={{marginBottom:12}}>
+        {/* Their posts: only the poster sees their own post list on
+            their profile. Other people see totals only. */}
+        {isMe&&<div style={{marginBottom:12}}>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:15,marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span>Posts</span>
             <span style={{fontSize:12,color:C.muted,fontWeight:400}}>{userPosts.length} active</span>
@@ -2938,7 +2759,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
             </div>
           ):(
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
-              {[...userPosts].sort((a,b)=>sortBy==="likes"?(b.likes||0)-(a.likes||0):sortBy==="comments"?(b.comments?.length||0)-(a.comments?.length||0):(b.createdAt||0)-(a.createdAt||0)).map(p=>(
+              {[...userPosts].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).map(p=>(
                 <div key={p.id} onClick={()=>onOpenPost&&onOpenPost(p)} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:13,overflow:"hidden",cursor:onOpenPost?"pointer":"default"}}>
                   {p.img&&<img src={p.img} alt={`Photo shared by ${p.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:140,objectFit:"cover"}}/>}
                   <div style={{padding:"11px 13px"}}>
@@ -2956,7 +2777,8 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
               {/* All active posts are listed, not only the first five. */}
             </div>
           )}
-        </div>
+        </div>}
+        {!isMe&&<div style={{textAlign:"center",padding:"18px 20px",color:C.muted,background:C.card,borderRadius:14,border:`1px solid ${C.border}`,fontSize:12,lineHeight:1.6}}>Posts are private on profiles. You can see totals here, and posts in Nearby, World and on the map.</div>}
       </div>
     </div>
   );
@@ -3039,7 +2861,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
               <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Your location is on. When someone nearby turns Free to Chat on, they'll appear here.</div>
             </div>}
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>NEARBY · {t.scope}</span>
+              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>NEARBY · 50 km</span>
               <span style={{fontSize:11,color:C.green}}>{nearby.length} free to chat</span>
             </div>
             {nearby.map(person=>{
@@ -3099,7 +2921,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
             )}
 
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>NEARBY GROUPS · {t.scope}</span>
+              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>NEARBY GROUPS</span>
               <span style={{fontSize:11,color:C.muted}}>{groups.length} active</span>
             </div>
 
@@ -3123,7 +2945,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
                 </div>}
               </div>
             ))}
-            {groups.length===0&&<div style={{textAlign:"center",padding:"30px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🏠</div><div>No groups in your {t.scope} yet — create one!</div></div>}
+            {groups.length===0&&<div style={{textAlign:"center",padding:"30px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🏠</div><div>No groups near you yet — create one!</div></div>}
           </div>
         )}
 
@@ -3154,7 +2976,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
             )}
 
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>CHANNELS · {t.scope}</span>
+              <span style={{fontSize:11,color:C.muted,fontWeight:600}}>CHANNELS</span>
               <span style={{fontSize:11,color:C.muted}}>{channels.length} active</span>
             </div>
 
@@ -3224,6 +3046,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
 function GroupChatScreen({group,onBack,user,onLeave,onSend,onViewProfile}) {
   const msgs=group.msgs||[];
   const [txt,setTxt]=useState("");
+  const [showMembers,setShowMembers]=useState(false);
   const bottomRef=useRef(null);
   useEffect(()=>{bottomRef.current?.scrollIntoView({behavior:"smooth"});},[msgs]);
   const send=()=>{
@@ -3309,7 +3132,7 @@ function CreateGroupModal({onClose,onCreate,tier}) {
           <button onClick={onClose} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,width:28,height:28,cursor:"pointer",color:C.muted,fontSize:16}}>×</button>
         </div>
         <div style={{background:"rgba(104,104,160,.08)",border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.muted,display:"flex",gap:8}}>
-          <span>💡</span><span>You can only have <b style={{color:C.text}}>one active group</b> at a time. Delete it to create a new one. Max <b style={{color:t.color}}>{maxM=== Infinity?"unlimited":maxM} members</b> on your {t.name} plan.</span>
+          <span>💡</span><span>You can only have <b style={{color:C.text}}>one active group</b> at a time. Delete it to create a new one. Max <b style={{color:t.color}}>{maxM=== Infinity?"unlimited":maxM} members</b>.</span>
         </div>
         {/* Emoji picker */}
         <div style={{marginBottom:12}}>
@@ -3788,7 +3611,7 @@ export default function App() {
   // Launch offer expiry for this account (profiles.launch_until), or null.
   const [launchUntil,setLaunchUntil]=useState(null);
   // The offer only applies while it is running and no paid tier is held.
-  const isLaunchOffer=launchIsActive(launchUntil)&&tier===LAUNCH_TIER;
+  const isLaunchOffer=false;
   const [posts,setPosts]=useState(INIT_POSTS);
   const [postsLoading,setPostsLoading]=useState(true);
   const [postsLoadError,setPostsLoadError]=useState(false);
@@ -4276,7 +4099,7 @@ export default function App() {
     // poster's tier radius. The zone no longer affects reach; it only
     // decides how precise the pin looks. World is stored as 20000 km —
     // JSON has no Infinity, same trap as the People list.
-    const reachKm = t.r;
+    const reachKm = p.reachKm || 5;
     const uname = user.name.toLowerCase().replace(/ /g,"_");
     let imageUrl;
     // Upload a photo to Supabase Storage instead of keeping it in memory.
@@ -4308,7 +4131,7 @@ export default function App() {
         user_id: user.id, type: p.type || "text", category: p.cat || "general",
         content: p.content, link: p.link || null, image_url: imageUrl || null,
         tags: p.tags || [], loc_zone: p.locZone || "area",
-        reach_km: reachKm === Infinity ? 20000 : reachKm,
+        reach_km: reachKm,
         lat: storedCoords.lat, lng: storedCoords.lng,
         weather_temp: weather?.temp ?? null, weather_code: weather?.code ?? null, weather_is_day: weather?.isDay ?? null,
         duration_hours: (p.durH===Infinity?null:p.durH) ?? null,
@@ -4396,10 +4219,8 @@ export default function App() {
     // Launch offer: a running offer lifts a Free account to Local. A paid
     // tier always wins over the offer, and once the offer ends the account
     // falls back to its paid tier (Free if none) — no write is needed.
-    const offerActive=launchIsActive(data.launch_until);
-    setLaunchUntil(offerActive?data.launch_until:null);
-    const paidTier=(data.tier&&TI[data.tier]!==undefined)?data.tier:"free";
-    const effective=(offerActive&&paidTier==="free")?LAUNCH_TIER:paidTier;
+    setLaunchUntil(null);
+    const effective="free"; // free app: everyone same rules, reach chosen per post
     if(effective!==tier){
       setTier(effective);
       if(effective!=="free"&&returnedFromCheckout){setUpConf(effective);setTimeout(()=>setUpConf(null),4000);}
@@ -4489,7 +4310,7 @@ export default function App() {
     const {error}=await supabase.from("notifications").insert({user_id:recipientId,actor_id:user.id,type,post_id:postId||null,content});
     if(error) console.error("notify",error);
   };
-  // "Notify nearby people" (composer toggle, City tier and above). Only
+  // "Notify nearby people" (composer toggle, your Exact pin switch on). Only
   // runs once the post is approved live, so a held or rejected post
   // never alerts anyone. Recipients: people whose last known location
   // is within about 500 m of where the post was made, seen in the last
@@ -4565,6 +4386,13 @@ export default function App() {
     setNotifs(ns=>{ ns.filter(x=>x.unread).forEach(x=>seenNotifIdsRef.current.add(x.id)); return ns.map(x=>({...x,unread:false,isNew:x.isNew||x.unread})); });
     setUnread(0);
     if(supabase&&user?.id){ const {error}=await supabase.from("notifications").update({is_read:true}).eq("user_id",user.id).eq("is_read",false); if(error) console.error("mark all read",error); }
+  };
+  const clearAlerts=async()=>{
+    if(!supabase||!user?.id) return;
+    const {error}=await supabase.from("notifications").delete().eq("user_id",user.id);
+    if(error){ showToast("Alerts could not be cleared. Please try again."); return; }
+    setNotifs([]); setUnread(0); seenNotifIdsRef.current.clear();
+    showToast("Alerts cleared");
   };
   // GDPR export: download everything the service holds about this account
   // as one JSON file. Reads only the user's own rows (RLS enforces this).
@@ -4963,7 +4791,6 @@ export default function App() {
     {id:"map",     icon:"◎",  label:"Map"},
     {id:"chat",    icon:"💬", label:"Chat",   badge:totalChatUnread, badgeColor:C.green},
     {id:"notifs",  icon:"🔔", label:"Alerts", badge:unread},
-    {id:"upgrade", icon:"✦",  label:"Upgrade"},
     {id:"profile", icon:"○",  label:"Profile"},
   ];
 
@@ -5029,7 +4856,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={setLikersFor} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
@@ -5040,9 +4867,7 @@ export default function App() {
               channels={channels} onOpenChannel={openChannel} onCreateChannel={()=>setShowCreateChannel(true)} onDeleteChannel={deleteChannel}
               tier={tier} user={user} onViewProfile={viewProfile}
             />}
-            {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead}/>}
-            {tab==="boost"   &&<BoostScreen   posts={posts} tier={tier}/>}
-            {tab==="upgrade" &&<UpgradeScreen tier={tier} user={user} onRefreshTier={()=>refreshTier()} launchUntil={launchUntil} isLaunchOffer={isLaunchOffer}/>}
+            {tab==="notifs"  &&<NotifsScreen bprefs={bprefs} notifs={notifs} onOpenNotif={openNotif} onMarkAllRead={markAllNotifsRead} onClearAlerts={clearAlerts}/>}
             {tab==="profile" &&<ProfileScreen user={user} tier={tier} onTab={setTab} sharesUsed={sharesUsed} posts={posts} history={myHistory} onOpenPost={openDetail} myStatus={myStatus}
               onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               privacySettings={privacySettings} onPrivacyUpdate={savePrivacySettings} profile={profile} onProfileSaved={p=>{setProfile(pr=>({...pr,...p})); if(p.avatar_url!==undefined) setPosts(ps=>ps.map(po=>po.uid===user.id?{...po,avatar:p.avatar_url}:po));}}
@@ -5054,7 +4879,7 @@ export default function App() {
         {!showThread&&<div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:480,background:"rgba(8,8,14,.97)",borderTop:`1px solid ${C.border}`,display:"flex",padding:"5px 0 13px",backdropFilter:"blur(16px)",zIndex:49}}>
           {tabs.map(tb=>{
             const active=tab===tb.id;
-            const col=tb.id==="upgrade"?C.gold:tb.id==="chat"?C.green:C.accent;
+            const col=tb.id==="chat"?C.green:C.accent;
             const bc=tb.badgeColor||C.accent;
             return(
               <button key={tb.id} className="nb" onClick={()=>{setTab(tb.id);if(tb.id!=="chat")setActiveChat(null);if(tb.id==="notifs")markAllNotifsRead(); else seenNotifIdsRef.current.clear();}} style={{flex:1,background:"none",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"4px 0",color:active?col:C.muted,position:"relative"}}>
@@ -5069,7 +4894,7 @@ export default function App() {
       {showCreate&&<CreateModal onPost={p=>newPost(p)} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
-      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={setLikersFor} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
+      {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
       {likersFor&&<LikersModal post={likersFor} userId={user?.id} onClose={()=>setLikersFor(null)}/>}
       {viewersFor&&<ViewersModal post={viewersFor} userId={user?.id} onClose={()=>setViewersFor(null)}/>}
       {showModeration&&(
