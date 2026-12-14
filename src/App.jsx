@@ -957,6 +957,47 @@ function audioLink(raw){
 // the same preview again and again.
 const linkPreviewCache=new Map();
 
+// Cookies and storage (14 Dec 2026): ShareMe itself uses essential
+// local storage only (sign-in session, last known location on device,
+// temporary age-confirmation pending item, and this choice). No
+// advertising, analytics or partner-credit cookies. Third-party
+// embedded players/maps can set their own cookies, so they do not
+// load until the user allows embeds or taps that one embed to load.
+const EMBED_CHOICE_KEY="shareme_embed_choice";
+function getEmbedChoice(){ try{ const v=localStorage.getItem(EMBED_CHOICE_KEY); return v==="allow"||v==="essential"?v:null; }catch(e){ return null; } }
+function setEmbedChoice(v){ try{ localStorage.setItem(EMBED_CHOICE_KEY,v); }catch(e){} try{ window.dispatchEvent(new CustomEvent("shareme-embed-choice",{detail:v})); }catch(e){} }
+function useEmbedChoice(){
+  const [choice,setChoice]=useState(getEmbedChoice);
+  useEffect(()=>{ const on=e=>setChoice(e.detail); window.addEventListener("shareme-embed-choice",on); return()=>window.removeEventListener("shareme-embed-choice",on); },[]);
+  return choice;
+}
+function EmbedPlaceholder({name,height=170,onLoad}){
+  return (
+    <button onClick={e=>{e.stopPropagation();onLoad();}} style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6,width:"100%",height,padding:16,background:C.surface,border:"none",cursor:"pointer",color:C.text,fontFamily:"DM Sans,sans-serif",textAlign:"center"}}>
+      <span style={{fontSize:22}}>▶️</span>
+      <span style={{fontSize:13,fontWeight:700}}>Tap to load {name}</span>
+      <span style={{fontSize:11,color:C.muted,lineHeight:1.5,maxWidth:320}}>This lets {name} load here and use its own cookies or storage under its own policy.</span>
+    </button>
+  );
+}
+function CookieNotice(){
+  const choice=useEmbedChoice();
+  if(choice) return null;
+  const btn={flex:1,padding:"11px 10px",borderRadius:10,cursor:"pointer",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12};
+  return (
+    <div role="dialog" aria-label="Cookies and storage choices" style={{position:"fixed",left:"50%",transform:"translateX(-50%)",bottom:12,width:"calc(100% - 24px)",maxWidth:456,zIndex:1500,background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:16,boxShadow:"0 18px 50px rgba(0,0,0,.55)",color:C.text,fontFamily:"DM Sans,sans-serif"}}>
+      <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:15,marginBottom:6}}>Cookies and storage</div>
+      <div style={{fontSize:12,color:C.muted,lineHeight:1.6,marginBottom:12}}>
+        ShareMe uses essential storage only to keep you signed in, remember your last known location on this device, and keep you safe. No advertising, analytics or partner cookies.
+        Embedded players and maps from YouTube, Instagram, Spotify, SoundCloud and Google Maps can set their own cookies, so they stay unloaded unless you allow them. <a href="privacy.html" target="_blank" rel="noreferrer" style={{color:C.accent}}>Privacy Policy</a>
+      </div>
+      <div style={{display:"flex",gap:9}}>
+        <button onClick={()=>setEmbedChoice("essential")} style={{...btn,background:C.surface,border:`1px solid ${C.border}`,color:C.text}}>Essential only</button>
+        <button onClick={()=>setEmbedChoice("allow")} style={{...btn,background:C.accent,border:`1px solid ${C.accent}`,color:"white"}}>Allow embeds</button>
+      </div>
+    </div>
+  );
+}
 // Renders a post link, thumb rule (12 Dec 2026): whoever shares a
 // link, there is a preview. YouTube and Spotify become embedded
 // players, Google Maps becomes a map preview, and every other link
@@ -978,6 +1019,9 @@ function openExternal(url){
   setTimeout(()=>{document.removeEventListener("visibilitychange",onReturn);window.removeEventListener("focus",onReturn);},120000);
 }
 function PostLink({link}){
+  const embedChoice=useEmbedChoice();
+  const [embedLoaded,setEmbedLoaded]=useState(false);
+  const canEmbed=embedChoice==="allow"||embedLoaded;
   const [confirm,setConfirm]=useState(false);
   const [resolvedUrl,setResolvedUrl]=useState(null);
   const [preview,setPreview]=useState(()=>linkPreviewCache.get(link)||null);
@@ -1022,7 +1066,9 @@ function PostLink({link}){
           <span style={{color:"#ff5500",fontSize:11,fontWeight:700,flexShrink:0}}>Open in SoundCloud ↗</span>
         </button>
         {sc?.url
-          ? <iframe src={"https://w.soundcloud.com/player/?url="+encodeURIComponent(sc.url)+"&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false"} title="SoundCloud player" loading="lazy" allow="autoplay" style={{display:"block",width:"100%",height:166,border:"none"}}/>
+          ? (canEmbed
+            ? <iframe src={"https://w.soundcloud.com/player/?url="+encodeURIComponent(sc.url)+"&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false"} title="SoundCloud player" loading="lazy" allow="autoplay" style={{display:"block",width:"100%",height:166,border:"none"}}/>
+            : <EmbedPlaceholder name="SoundCloud" height={166} onLoad={()=>setEmbedLoaded(true)}/>)
           : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading SoundCloud player…</div>}
       </div>
     );
@@ -1054,7 +1100,9 @@ function PostLink({link}){
           <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:600}}>📸 Instagram {isReel?"reel":instagram.type==="tv"?"video":"post"}</span>
           <span style={{color:"#ff7ab6",fontSize:11,fontWeight:700,flexShrink:0}}>Open in Instagram ↗</span>
         </button>
-        <iframe src={instagram.url} title="Instagram video" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen scrolling="no" style={{display:"block",width:"100%",height:isReel?560:520,maxHeight:"78dvh",border:"none",background:"#fff"}}/>
+        {canEmbed
+          ? <iframe src={instagram.url} title="Instagram video" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen scrolling="no" style={{display:"block",width:"100%",height:isReel?560:520,maxHeight:"78dvh",border:"none",background:"#fff"}}/>
+          : <EmbedPlaceholder name="Instagram" height={220} onLoad={()=>setEmbedLoaded(true)}/>}
         <div style={{padding:"7px 10px",fontSize:11,color:C.muted,background:"#111"}}>Public Instagram videos play here. Private posts need Instagram.</div>
       </div>
     );
@@ -1078,7 +1126,9 @@ function PostLink({link}){
           <span style={{color:"#1ed760",fontSize:11,fontWeight:700,flexShrink:0}}>Open in Spotify ↗</span>
         </button>
         {spot?.id
-          ? <iframe src={"https://open.spotify.com/embed/"+spot.type+"/"+spot.id} title="Spotify player" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" style={{display:"block",width:"100%",height:spot.type==="track"||spot.type==="episode"?152:352,border:"none"}}/>
+          ? (canEmbed
+            ? <iframe src={"https://open.spotify.com/embed/"+spot.type+"/"+spot.id} title="Spotify player" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" style={{display:"block",width:"100%",height:spot.type==="track"||spot.type==="episode"?152:352,border:"none"}}/>
+            : <EmbedPlaceholder name="Spotify" height={spot.type==="track"||spot.type==="episode"?152:220} onLoad={()=>setEmbedLoaded(true)}/>)
           : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading Spotify player…</div>}
       </div>
     );
@@ -1092,16 +1142,20 @@ function PostLink({link}){
           <span style={{color:C.accent,fontSize:11,fontWeight:700,flexShrink:0}}>Open in Maps ↗</span>
         </button>
         {place?.query
-          ? <iframe src={"https://maps.google.com/maps?q="+encodeURIComponent(place.query)+"&z=16&output=embed"} title={"Map: "+label} loading="lazy" style={{display:"block",width:"100%",height:190,border:"none"}}/>
+          ? (canEmbed
+            ? <iframe src={"https://maps.google.com/maps?q="+encodeURIComponent(place.query)+"&z=16&output=embed"} title={"Map: "+label} loading="lazy" style={{display:"block",width:"100%",height:190,border:"none"}}/>
+            : <EmbedPlaceholder name="Google Maps" height={190} onLoad={()=>setEmbedLoaded(true)}/>)
           : <div style={{padding:"14px 10px",fontSize:12,color:C.muted}}>Loading map…</div>}
       </div>
     );
   }
   if(ytId) return (
     <div style={{marginTop:7,borderRadius:11,overflow:"hidden",border:`1px solid ${C.border}`,background:"#000"}}>
-      <div style={{position:"relative",paddingTop:"56.25%"}}>
-        <iframe src={"https://www.youtube-nocookie.com/embed/"+ytId} title="YouTube video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:"none"}}/>
-      </div>
+      {canEmbed
+        ? <div style={{position:"relative",paddingTop:"56.25%"}}>
+            <iframe src={"https://www.youtube-nocookie.com/embed/"+ytId} title="YouTube video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen style={{position:"absolute",inset:0,width:"100%",height:"100%",border:"none"}}/>
+          </div>
+        : <EmbedPlaceholder name="YouTube" height={210} onLoad={()=>setEmbedLoaded(true)}/>}
     </div>
   );
   const url=safeHttpUrl(link);
@@ -1914,7 +1968,7 @@ const LEGAL = {
     ["7. Your rights","Under GDPR you can ask us to give you a copy of your data, correct it, delete it, limit how we use it, or send it to another service. You can also object to how we use it and withdraw consent at any time. You can download a copy of your data yourself from your Profile (Download my data).\n\nTo use any of these rights, email tarekhelayil@hotmail.com. We will answer within one month. You can also complain to the Hellenic Data Protection Authority (www.dpa.gr) or to the authority in your own country."],
     ["8. Deleting your account","To delete your account and your data, go to your Profile, tap Delete my account and confirm. This permanently removes your account, posts, comments and likes. If that does not work for any reason, email tarekhelayil@hotmail.com from the address you signed up with and ask for deletion. We will confirm once it is done."],
     ["9. Children","ShareMe is for people aged 16 and over. At sign-up we ask you to confirm your age and record the date and Terms version of that confirmation; we do not ask for identity documents. We do not knowingly collect data from anyone younger. If you believe a child under 16 has created an account, contact us and we will close it."],
-    ["10. Cookies and local storage","ShareMe uses only what is needed to keep you signed in, stored in your browser or device. We do not use advertising or tracking cookies."],
+    ["10. Cookies and local storage","ShareMe itself uses essential browser or device storage only: the sign-in session that keeps you logged in, your last known location on this device so distances can show while GPS loads, a temporary pending age-confirmation item during sign-up, security checks such as Turnstile, and your cookie choice. We do not use advertising, analytics or partner-credit cookies, and we do not count visits with cookies.\n\nEmbedded players and maps from services such as YouTube, Instagram, Spotify, SoundCloud and Google Maps can set their own cookies or storage. They do not load until you choose Allow embeds or tap that one embed to load. You can change this choice any time in Profile, Privacy settings, Embedded players and maps. Choosing Essential only still lets you use ShareMe; embedded content then loads only when you tap it."],
     ["11. Changes to this policy","We may update this policy when the app or the law changes. We will show the new version in the app and update the date above."],
   ]},
 };
@@ -2508,6 +2562,7 @@ function MetricsScreen({tier}) {
 // ─── PRIVACY SETTINGS SCREEN ─────────────────────────────────
 function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
   const t=gT(tier);
+  const embedChoice=useEmbedChoice();
   const [settings,setSettings]=useState(privacySettings);
   const save=key=>val=>{
     const updated={...settings,[key]:val};
@@ -2599,6 +2654,11 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
         value={!!settings.allowExactPin}
         onChange={v=>save("allowExactPin")(v)}
         warn="Exact pins reveal a specific location. Consider whether this is safe for personal posts."/>
+
+      <Row icon="🍪" title="Embedded players and maps"
+        desc="When on, YouTube, Instagram, Spotify, SoundCloud and Google Maps embeds load automatically and can use their own cookies. When off, ShareMe uses essential storage only and each embed loads only if you tap it."
+        value={embedChoice==="allow"}
+        onChange={v=>setEmbedChoice(v?"allow":"essential")}/>
 
       {/* Data note */}
       <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"12px 14px",marginTop:6,display:"flex",gap:9,alignItems:"flex-start"}}>
@@ -4804,12 +4864,12 @@ export default function App() {
   // deep-link effect above opens the post once the session exists.
   if(!authed){
     if(deepPostId){
-      if(previewAuth) return <><GS/><AuthScreen initialMode={previewAuth} onBack={()=>setPreviewAuth(null)} onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/></>;
-      return <><GS/><PublicPostPreview state={deepPostState} post={deepPost} onSignIn={m=>setPreviewAuth(m)}/></>;
+      if(previewAuth) return <><GS/><AuthScreen initialMode={previewAuth} onBack={()=>setPreviewAuth(null)} onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/><CookieNotice/></>;
+      return <><GS/><PublicPostPreview state={deepPostState} post={deepPost} onSignIn={m=>setPreviewAuth(m)}/><CookieNotice/></>;
     }
-    return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/></>;
+    return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/><CookieNotice/></>;
   }
-  if(showOnboarding) return <><GS/><OnboardingScreen onDone={p=>{setBprefs(p);setShowOnboarding(false);}}/></>;
+  if(showOnboarding) return <><GS/><OnboardingScreen onDone={p=>{setBprefs(p);setShowOnboarding(false);}}/><CookieNotice/></>;
 
   // Determine if we're showing an active chat/group/channel thread
   const showThread=activeChat&&tab==="chat";
@@ -4918,6 +4978,7 @@ export default function App() {
           />
         </div>
       )}
+      <CookieNotice/>
     </>
   );
 }
