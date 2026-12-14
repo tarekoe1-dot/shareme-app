@@ -338,11 +338,11 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   // preview, so the ?post= link is preserved through sign-in: the
   // redirect URLs below keep window.location.search, and the app opens
   // the linked post once the session exists.
-  const [mode,setMode]=useState(initialMode==="login"||initialMode==="signup"?"email":"social");
+  const [mode,setMode]=useState(initialMode==="login"||initialMode==="signup"||initialMode==="recovery"?"email":"social");
   const [legal,setLegal]=useState(null);
   const [loading,setLoading]=useState(null);
   const [authError,setAuthError]=useState("");
-  const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState(initialMode==="signup"?"signup":"login");
+  const [em,setEm]=useState(""); const [pw,setPw]=useState(""); const [nm,setNm]=useState(""); const [md,setMd]=useState(initialMode==="signup"?"signup":initialMode==="recovery"?"recovery":"login"); const [pw2,setPw2]=useState(""); const [authNotice,setAuthNotice]=useState("");
   const [ageConfirmed,setAgeConfirmed]=useState(false);
   const [captchaToken,setCaptchaToken]=useState(""); const captchaRef=useRef(null); const captchaWidgetRef=useRef(null);
   useEffect(()=>{ if(mode!=="email") return; let alive=true; const render=()=>{ if(!alive||!captchaRef.current||!window.turnstile||captchaWidgetRef.current!==null) return; captchaWidgetRef.current=window.turnstile.render(captchaRef.current,{sitekey:import.meta.env.VITE_TURNSTILE_SITE_KEY||"0x4AAAAAAGtXUBztXBToHEGC",theme:"dark",callback:t=>setCaptchaToken(t),"expired-callback":()=>setCaptchaToken(""),"error-callback":()=>setCaptchaToken("")}); }; if(window.turnstile) render(); else { const sc=document.createElement("script"); sc.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; sc.async=true; sc.onload=render; document.head.appendChild(sc); } return()=>{alive=false; if(window.turnstile&&captchaWidgetRef.current!==null){window.turnstile.remove(captchaWidgetRef.current);captchaWidgetRef.current=null;}}; },[mode]);
@@ -372,7 +372,34 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   };
   const doEmail=async()=>{
     if(loading)return;
-    setAuthError("");
+    setAuthError(""); setAuthNotice("");
+    if(md==="reset"){
+      if(!em){setAuthError("Enter your email.");return;}
+      if(!captchaToken){setAuthError("Please complete the security check.");return;}
+      if(!supabase){setAuthError("Supabase is not configured yet.");return;}
+      setLoading("email");
+      try{
+        const {error}=await supabase.auth.resetPasswordForEmail(em,{redirectTo:`${window.location.origin}${window.location.pathname}`,captchaToken});
+        if(error){setAuthError(error.message);return;}
+        setAuthNotice("If an account exists for that email, a password reset link is on its way. Check your inbox and spam folder.");
+      }catch(error){setAuthError(error instanceof Error?error.message:"Unable to send reset email. Please try again.");}
+      finally{setLoading(null);setCaptchaToken("");if(window.turnstile&&captchaWidgetRef.current!==null)window.turnstile.reset(captchaWidgetRef.current);}
+      return;
+    }
+    if(md==="recovery"){
+      if(!pw||pw.length<10){setAuthError("Use a password of at least 10 characters.");return;}
+      if(pw!==pw2){setAuthError("Passwords do not match.");return;}
+      if(!supabase){setAuthError("Supabase is not configured yet.");return;}
+      setLoading("email");
+      try{
+        const {error}=await supabase.auth.updateUser({password:pw});
+        if(error){setAuthError(error.message);return;}
+        setAuthNotice("Password updated. You are signed in.");
+        if(onAuth)onAuth(null);
+      }catch(error){setAuthError(error instanceof Error?error.message:"Unable to update password. Please try again.");}
+      finally{setLoading(null);}
+      return;
+    }
     if(md==="signup"&&!ageConfirmed){setAuthError("Please confirm that you are at least 16 years old.");return;}
     if(md==="signup") rememberAgeConfirmation();
     if(!em||!pw){setAuthError("Enter your email and password.");return;}
@@ -437,21 +464,24 @@ function AuthScreen({onAuth, initialMode, onBack}) {
           <div style={{animation:"fU .3s ease both"}}>
             <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:18}}>
               <button onClick={()=>setMode("social")} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:9,width:32,height:32,cursor:"pointer",color:C.muted,fontSize:16,display:"flex",alignItems:"center",justifyContent:"center"}}>←</button>
-              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:17}}>{md==="login"?"Sign In":"Create Account"}</div>
+              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:17}}>{md==="login"?"Sign In":md==="signup"?"Create Account":md==="reset"?"Reset password":"Set new password"}</div>
             </div>
             <div style={{display:"flex",background:C.surface,borderRadius:10,padding:3,marginBottom:14,border:`1px solid ${C.border}`}}>
-              {["login","signup"].map(m=><button key={m} onClick={()=>setMd(m)} style={{flex:1,padding:"8px 0",border:"none",cursor:"pointer",borderRadius:8,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,background:md===m?C.accent:"transparent",color:md===m?"white":C.muted}}>{m==="login"?"Sign In":"Sign Up"}</button>)}
+              {(md==="reset"||md==="recovery"?[]:["login","signup"]).map(m=><button key={m} onClick={()=>setMd(m)} style={{flex:1,padding:"8px 0",border:"none",cursor:"pointer",borderRadius:8,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,background:md===m?C.accent:"transparent",color:md===m?"white":C.muted}}>{m==="login"?"Sign In":"Sign Up"}</button>)}
             </div>
             <div style={{display:"flex",flexDirection:"column",gap:9,marginBottom:12}}>
               {md==="signup"&&<Inp placeholder="Full name" value={nm} onChange={e=>setNm(e.target.value)}/>}
-              <Inp type="email" placeholder="Email" value={em} onChange={e=>setEm(e.target.value)}/>
-              <Inp type="password" placeholder="Password" value={pw} onChange={e=>setPw(e.target.value)} onKeyDown={e=>e.key==="Enter"&&doEmail()}/>
+              {md!=="recovery"&&<Inp type="email" placeholder="Email" value={em} onChange={e=>setEm(e.target.value)}/>}
+              {md!=="reset"&&<Inp type="password" placeholder={md==="recovery"?"New password (at least 10 characters)":"Password"} value={pw} onChange={e=>setPw(e.target.value)} onKeyDown={e=>e.key==="Enter"&&doEmail()}/>}
+              {md==="recovery"&&<Inp type="password" placeholder="Repeat new password" value={pw2} onChange={e=>setPw2(e.target.value)} onKeyDown={e=>e.key==="Enter"&&doEmail()}/>}
             </div>
             {md==="signup"&&ageCheckbox}
-            <div ref={captchaRef} style={{display:"flex",justifyContent:"center",marginBottom:12,minHeight:65}}/>
-            {md==="login"&&<div style={{textAlign:"right",marginBottom:12}}><span style={{color:C.accent,fontSize:12,cursor:"pointer"}}>Forgot password?</span></div>}
+            {md!=="recovery"&&<div ref={captchaRef} style={{display:"flex",justifyContent:"center",marginBottom:12,minHeight:65}}/>}
+            {md==="login"&&<div style={{textAlign:"right",marginBottom:12}}><button type="button" onClick={()=>{setMd("reset");setAuthError("");setAuthNotice("");}} style={{background:"none",border:"none",color:C.accent,fontSize:12,cursor:"pointer",padding:0}}>Forgot password?</button></div>}
+            {(md==="reset"||md==="recovery")&&<div style={{marginBottom:12}}><button type="button" onClick={()=>{setMd("login");setAuthError("");setAuthNotice("");}} style={{background:"none",border:"none",color:C.accent,fontSize:12,cursor:"pointer",padding:0}}>Back to sign in</button></div>}
             {authError&&<div role="status" style={{marginBottom:12,color:"#ff9aab",fontSize:12}}>{authError}</div>}
-            <Btn onClick={doEmail} disabled={!!loading||(md==="signup"&&!ageConfirmed)} style={{width:"100%",padding:12,opacity:(md==="signup"&&!ageConfirmed)?.45:1}}>{loading==="email"?(md==="login"?"Signing in…":"Creating account…"):(md==="login"?"Sign In":"Create Account")}</Btn>
+            {authNotice&&<div role="status" style={{marginBottom:12,color:C.green,fontSize:12,lineHeight:1.5}}>{authNotice}</div>}
+            <Btn onClick={doEmail} disabled={!!loading||(md==="signup"&&!ageConfirmed)} style={{width:"100%",padding:12,opacity:(md==="signup"&&!ageConfirmed)?.45:1}}>{loading==="email"?(md==="login"?"Signing in…":md==="signup"?"Creating account…":md==="reset"?"Sending reset link…":"Updating password…"):(md==="login"?"Sign In":md==="signup"?"Create Account":md==="reset"?"Send reset link":"Set new password")}</Btn>
           </div>
         )}
       </div>
@@ -1307,7 +1337,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers}) {
+function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers,onLoadMore,hasMore,loadingMore}) {
   const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -1450,6 +1480,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
               </div>
             )}
             {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/>)}
+            {hasMore&&<button onClick={onLoadMore} disabled={loadingMore} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{loadingMore?"Loading older posts…":"Load older posts"}</button>}
             {/* Expired posts leave the feed for everyone. The author
                 keeps them forever in their profile history, so they
                 are not shown dimmed and unclickable here any more. */}
@@ -1469,6 +1500,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
               <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/>
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
+            {hasMore&&<button onClick={onLoadMore} disabled={loadingMore} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{loadingMore?"Loading older posts…":"Load older posts"}</button>}
           </div>
         </>
       )}
@@ -3673,7 +3705,7 @@ export default function App() {
   const isLaunchOffer=false;
   const [posts,setPosts]=useState(INIT_POSTS);
   const [postsLoading,setPostsLoading]=useState(true);
-  const [postsLoadError,setPostsLoadError]=useState(false);
+  const [postsLoadError,setPostsLoadError]=useState(false); const [postsHasMore,setPostsHasMore]=useState(false); const [postsLoadingMore,setPostsLoadingMore]=useState(false); const postsCursorRef=useRef(null);
   // Profile history (12 Dec 2026): every post and comment the user ever
   // made, including expired posts. Posts expire from the public feed,
   // never from the author's own profile. Loaded separately from the
@@ -3687,7 +3719,7 @@ export default function App() {
   const [deepPostId]=useState(()=>{ try{ return new URLSearchParams(window.location.search).get("post"); }catch(e){ return null; } });
   const [deepPost,setDeepPost]=useState(null); // mapped post object for the deep link, or null
   const [deepPostState,setDeepPostState]=useState(deepPostId?"loading":"none"); // "none" | "loading" | "ready" | "gone"
-  const [previewAuth,setPreviewAuth]=useState(null); // null | "login" | "signup" — AuthScreen opened from the public preview
+  const [previewAuth,setPreviewAuth]=useState(null); const [passwordRecovery,setPasswordRecovery]=useState(false); // null | "login" | "signup" — AuthScreen opened from the public preview
   const deepOpenedRef=useRef(false); // auto-open the linked post once per load, so closing it does not re-open it
   const [likersFor,setLikersFor]=useState(null);
   const [viewersFor,setViewersFor]=useState(null);
@@ -3817,6 +3849,7 @@ export default function App() {
     // listener can fire while the user is mid-sign-up, and clearing
     // authed there unmounted the form from under them.
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(event==="PASSWORD_RECOVERY") setPasswordRecovery(true);
       if(session?.user){
         setUser({
           id:session.user.id,
@@ -3874,11 +3907,13 @@ export default function App() {
   };
   // Live feed (12 Dec 2026): posts, comments and likes reload in
   // place on a poll, nobody should refresh the page to see new posts.
-  const loadPosts=async()=>{
+  const POSTS_PAGE=30;
+  const loadPosts=async(cursor=null)=>{
     if(!supabase) return;
     {
-      const {data: rows, error} = await supabase.from("posts")
-        .select("*").order("created_at", {ascending:false}).limit(50);
+      let q=supabase.from("posts").select("*").order("created_at",{ascending:false}).order("id",{ascending:false}).limit(POSTS_PAGE);
+      if(cursor) q=q.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`);
+      const {data: rows, error} = await q;
       if(error) { console.error("load posts", error); setPostsLoadError(true); setPostsLoading(false); return; }
       const userIds = [...new Set((rows || []).map(r=>r.user_id))];
       const {data: profs} = await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
@@ -3900,11 +3935,19 @@ export default function App() {
         if(!l||p.lat==null||p.lng==null||p.locZone==="none") return p;
         return {...p,dist:Math.max(0.1,Math.round(haversineKm(l.lat,l.lng,p.lat,p.lng)*10)/10)};
       });
+      if(rows&&rows.length) postsCursorRef.current={created_at:rows[rows.length-1].created_at,id:rows[rows.length-1].id};
+      setPostsHasMore((rows||[]).length===POSTS_PAGE);
       setPosts(prev=>{
-        // Keep optimistic own posts not yet in the database list.
         const freshIds=new Set(mapped.map(x=>x.id));
+        if(cursor){
+          const older=mapped.filter(x=>!prev.some(y=>y.id===x.id));
+          return [...prev,...older].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+        }
+        // Poll refresh: replace first page, keep older paged posts and optimistic own posts.
         const optimistic=prev.filter(x=>x.uid===user?.id&&!freshIds.has(x.id)&&(Date.now()-(x.createdAt||0)<120000));
-        return [...optimistic,...mapped];
+        const oldestFresh=mapped.length?Math.min(...mapped.map(x=>x.createdAt||0)):Infinity;
+        const older=prev.filter(x=>!freshIds.has(x.id)&&(x.createdAt||0)<oldestFresh&&!(x.uid===user?.id&&Date.now()-(x.createdAt||0)<120000));
+        return [...optimistic,...mapped,...older];
       });
       setPostsLoadError(false);
       setPostsLoading(false);
@@ -3917,6 +3960,7 @@ export default function App() {
     }
   };
   useEffect(()=>{ if(authed) loadPosts(); },[authed]);
+  const loadMorePosts=async()=>{ if(postsLoadingMore||!postsHasMore||!postsCursorRef.current)return; setPostsLoadingMore(true); try{await loadPosts(postsCursorRef.current);}finally{setPostsLoadingMore(false);} };
 
   // ── Profile history: all my posts and comments, forever ─────
   // The posts policy lets an author read their own posts even after
@@ -4524,7 +4568,7 @@ export default function App() {
   // Poll for new messages and alerts so they appear without a refresh.
   useEffect(()=>{
     if(!authed) return;
-    const iv=setInterval(()=>{ if(document.visibilityState!=="visible") return; loadPosts(); loadMyHistory(); loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },15000);
+    const iv=setInterval(()=>{ if(document.visibilityState!=="visible") return; loadPosts(); loadMyHistory(); loadConvos(); loadNotifs(); loadGroups(); loadChannels(); },30000);
     return ()=>clearInterval(iv);
   },[authed]);
   // Poll the open DM thread so incoming messages appear without refresh.
@@ -4587,12 +4631,12 @@ export default function App() {
   // created group was never visible to anyone else.
   const loadGroupMessagesFor=async gid=>{
     if(!supabase) return [];
-    const {data,error}=await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").eq("group_id",gid).order("created_at",{ascending:true});
+    const {data,error}=await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").eq("group_id",gid).order("created_at",{ascending:false}).limit(200);
     if(error||!data) { if(error) console.error("load group messages",error); return []; }
     const uids=[...new Set(data.map(m=>m.user_id))];
     const {data:profs}=uids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",uids):{data:[]};
     const byId=Object.fromEntries((profs||[]).map(p=>[p.id,p]));
-    return data.map(m=>{
+    return data.slice().reverse().map(m=>{
       const u=byId[m.user_id];
       const uname=u?.username||u?.display_name||"user";
       return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
@@ -4600,11 +4644,11 @@ export default function App() {
   };
   const loadGroups=async()=>{
     if(!supabase) return;
-    const {data:rows,error}=await supabase.from("groups").select("*").order("created_at",{ascending:false});
+    const {data:rows,error}=await supabase.from("groups").select("*").order("created_at",{ascending:false}).limit(100);
     if(error){ console.error("load groups",error); return; }
     const ids=(rows||[]).map(r=>r.id);
     const {data:members}=ids.length?await supabase.from("group_members").select("group_id,user_id").in("group_id",ids):{data:[]};
-    const {data:msgs}=ids.length?await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").in("group_id",ids).order("created_at",{ascending:true}):{data:[]};
+    const {data:msgs}=ids.length?await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").in("group_id",ids).order("created_at",{ascending:false}).limit(500):{data:[]};
     const memberIds=[...new Set((members||[]).map(m=>m.user_id))];
     const {data:memberProfiles}=memberIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",memberIds):{data:[]};
     const memberById=Object.fromEntries((memberProfiles||[]).map(u=>[u.id,u]));
@@ -4616,7 +4660,7 @@ export default function App() {
     const musersById=Object.fromEntries((musers||[]).map(u=>[u.id,u]));
     const list=(rows||[]).map(r=>{
       const mems=(members||[]).filter(m=>m.group_id===r.id);
-      const gmsgs=(msgs||[]).filter(m=>m.group_id===r.id).map(m=>{
+      const gmsgs=(msgs||[]).filter(m=>m.group_id===r.id).slice().reverse().map(m=>{
         const u=musersById[m.user_id];
         const uname=u?.username||u?.display_name||"user";
         return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
@@ -4702,12 +4746,12 @@ export default function App() {
   // is no tier-based member cap and no Infinity value to send.
   const loadChannelMessagesFor=async cid=>{
     if(!supabase) return [];
-    const {data,error}=await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").eq("channel_id",cid).order("created_at",{ascending:true});
+    const {data,error}=await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").eq("channel_id",cid).order("created_at",{ascending:false}).limit(200);
     if(error||!data) { if(error) console.error("load channel messages",error); return []; }
     const uids=[...new Set(data.map(m=>m.user_id))];
     const {data:profs}=uids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",uids):{data:[]};
     const byId=Object.fromEntries((profs||[]).map(p=>[p.id,p]));
-    return data.map(m=>{
+    return data.slice().reverse().map(m=>{
       const u=byId[m.user_id];
       const uname=u?.username||u?.display_name||"user";
       return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
@@ -4715,11 +4759,11 @@ export default function App() {
   };
   const loadChannels=async()=>{
     if(!supabase) return;
-    const {data:rows,error}=await supabase.from("channels").select("*").order("created_at",{ascending:false});
+    const {data:rows,error}=await supabase.from("channels").select("*").order("created_at",{ascending:false}).limit(100);
     if(error){ console.error("load channels",error); return; }
     const ids=(rows||[]).map(r=>r.id);
     const {data:followers}=ids.length?await supabase.from("channel_followers").select("channel_id,user_id").in("channel_id",ids):{data:[]};
-    const {data:msgs}=ids.length?await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").in("channel_id",ids).order("created_at",{ascending:true}):{data:[]};
+    const {data:msgs}=ids.length?await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").in("channel_id",ids).order("created_at",{ascending:false}).limit(500):{data:[]};
     const ownerIds=[...new Set((rows||[]).map(r=>r.owner_id))];
     const {data:owners}=ownerIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ownerIds):{data:[]};
     const ownersById=Object.fromEntries((owners||[]).map(o=>[o.id,o]));
@@ -4728,7 +4772,7 @@ export default function App() {
     const musersById=Object.fromEntries((musers||[]).map(u=>[u.id,u]));
     const list=(rows||[]).map(r=>{
       const follows=(followers||[]).filter(f=>f.channel_id===r.id);
-      const cmsgs=(msgs||[]).filter(m=>m.channel_id===r.id).map(m=>{
+      const cmsgs=(msgs||[]).filter(m=>m.channel_id===r.id).slice().reverse().map(m=>{
         const u=musersById[m.user_id];
         const uname=u?.username||u?.display_name||"user";
         return {id:m.id,user:uname,av:initials(uname),avatar:u?.avatar_url||null,text:m.content,time:timeAgo(m.created_at),mine:m.user_id===user?.id};
@@ -4862,6 +4906,7 @@ export default function App() {
   // post as a public preview — never the feed, map, chat or other posts.
   // Signing in from the preview keeps ?post= in the URL, so the
   // deep-link effect above opens the post once the session exists.
+  if(passwordRecovery) return <><GS/><AuthScreen initialMode="recovery" onAuth={()=>setPasswordRecovery(false)}/><CookieNotice/></>;
   if(!authed){
     if(deepPostId){
       if(previewAuth) return <><GS/><AuthScreen initialMode={previewAuth} onBack={()=>setPreviewAuth(null)} onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/><CookieNotice/></>;
@@ -4915,7 +4960,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor}/>}
+            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor} onLoadMore={loadMorePosts} hasMore={postsHasMore} loadingMore={postsLoadingMore}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
