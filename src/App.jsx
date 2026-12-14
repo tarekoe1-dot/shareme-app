@@ -1,6 +1,21 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "./supabaseClient";
 
+// Privacy-first error monitoring: message only, no content, location or identity.
+let __errCount=0; const __errSeen=new Set();
+function logClientError(raw){
+  try{
+    if(!supabase||__errCount>=5) return;
+    const message=String(raw||"unknown").replace(/https?:\/\/\S+/g,"[url]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,"[email]").slice(0,300);
+    if(__errSeen.has(message)) return; __errSeen.add(message); __errCount++;
+    supabase.from("client_errors").insert({message,path:location.pathname.slice(0,200),user_agent:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{});
+  }catch(e){}
+}
+if(typeof window!=="undefined"){
+  window.addEventListener("error",e=>logClientError(e.message));
+  window.addEventListener("unhandledrejection",e=>logClientError(e.reason&&e.reason.message||e.reason));
+}
+
 // ─── THEME ───────────────────────────────────────────────────
 const C = {
   bg:"#08080e", surface:"#111118", card:"#181820", border:"#252535",
