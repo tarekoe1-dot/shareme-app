@@ -765,7 +765,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
         {/* Content */}
         <div style={{padding:"0 18px 12px"}}>
           <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{p.content}</p>
-          {p.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"1px 7px",fontSize:10,color:C.muted,marginRight:4,marginBottom:4}}>#{t}</span>)}
+          {p.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"3px 9px",fontSize:12,color:C.accent,fontWeight:700,marginRight:4,marginBottom:4}}>#{t}</span>)}
           {p.link&&<PostLink link={p.link}/>}
           {/* Stats + expiry */}
           <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0",borderTop:`1px solid ${C.border}`,flexWrap:"wrap",alignItems:"center"}}>
@@ -2455,7 +2455,7 @@ function PublicPostPreview({state, post, onSignIn}) {
             {post.img&&<div style={{margin:"0 14px 12px",borderRadius:14,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",maxHeight:300,objectFit:"cover"}}/></div>}
             <div style={{padding:"0 16px 14px"}}>
               <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{post.content}</p>
-              {post.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"1px 7px",fontSize:10,color:C.muted,marginRight:4,marginBottom:4}}>#{t}</span>)}
+              {post.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"3px 9px",fontSize:12,color:C.accent,fontWeight:700,marginRight:4,marginBottom:4}}>#{t}</span>)}
               {post.link&&<PostLink link={post.link}/>}
               <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0 2px",borderTop:`1px solid ${C.border}`}}>
                 <span style={{fontSize:12,color:C.muted}}>👁 {post.views||0}</span>
