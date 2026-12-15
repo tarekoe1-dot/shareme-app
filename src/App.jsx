@@ -153,11 +153,12 @@ const gZ = id => LOC_ZONES.find(z=>z.id===id) || LOC_ZONES[0]; // default = area
 // because null coerces to 0, so it must be handled before the bands.
 const distBand = km => {
   if (km==null) return { label:"Distance unknown", color:C.muted };
-  if (km < 0.15) return { label:"Very close 🟢", color:C.green };
-  if (km < 0.5)  return { label:"Nearby 🟡",     color:C.gold  };
-  if (km < 1)    return { label:"In the area 🟠", color:C.orange};
-  return               { label:"Around here 🔵", color:C.blue  };
+  if (km <= 5)  return { label:"Within 5 km", color:C.green };
+  if (km <= 15) return { label:"5–15 km", color:C.gold };
+  if (km <= 50) return { label:"15–50 km", color:C.blue };
+  return               { label:"Out of range", color:C.muted };
 };
+const BAND_KM = { within_5:5, "5_15":15, "15_50":50 };
 
 // A DM is really active only when the other person has Free to Chat on,
 // the distance is known, and they are within the viewer's tier radius.
@@ -489,18 +490,57 @@ function AuthScreen({onAuth, initialMode, onBack}) {
   );
 }
 
+
+// Server safety errors (0037/0038): plain wording, never confirm who blocked whom.
+const TERMS_VERSION="2026-12-12";
+function friendlyWriteError(error,fallback="Please try again."){
+  const m=String(error?.message||error||"");
+  if(m.includes("age_confirmation_required")) return "Please confirm you are at least 16 and agree to the Terms to continue.";
+  if(m.includes("blocked")) return "You can't do that with this person.";
+  if(m.includes("admin_only")) return "Admins only.";
+  return fallback;
+}
+function ReportButton({targetType,targetId,label="⚑ Report",style}){
+  const [open,setOpen]=useState(false);
+  if(!targetId||typeof targetId!=="string"||targetId.length<36) return null;
+  return <><button type="button" onClick={e=>{e.stopPropagation();setOpen(true);}} style={style||{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"4px 8px",cursor:"pointer",color:C.muted,fontSize:10}}>{label}</button>{open&&<ReportModal targetType={targetType} targetId={targetId} onClose={()=>setOpen(false)}/>}</>;
+}
+function AgeConfirmationScreen({onConfirmed,onSignOut}){
+  const [checked,setChecked]=useState(false); const [busy,setBusy]=useState(false); const [error,setError]=useState("");
+  const confirm=async()=>{ if(!checked||busy)return; setBusy(true); setError("");
+    const {data,error}=await supabase.rpc("confirm_age_and_terms",{p_terms_version:TERMS_VERSION});
+    setBusy(false);
+    if(error){ setError(friendlyWriteError(error,"Could not save your confirmation. Please try again.")); return; }
+    try{localStorage.removeItem("shareme_age_confirmation_pending");}catch{}
+    onConfirmed(data);
+  };
+  return <div style={{minHeight:"100dvh",background:C.bg,display:"flex",alignItems:"center",justifyContent:"center",padding:24}}><div style={{width:"100%",maxWidth:420,background:C.card,border:`1px solid ${C.border}`,borderRadius:18,padding:24}}>
+    <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:22,marginBottom:8}}>Confirm your age</div>
+    <p style={{color:C.muted,fontSize:14,lineHeight:1.6}}>ShareMe is for people aged 16 or over. Please confirm to continue using your account.</p>
+    <label style={{display:"flex",gap:10,alignItems:"flex-start",fontSize:14,lineHeight:1.5,margin:"18px 0",cursor:"pointer"}}><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)} style={{marginTop:3}}/><span>I confirm I am at least 16 and agree to the Terms and Privacy Policy.</span></label>
+    {error&&<div role="status" style={{color:"#ff9aab",fontSize:13,marginBottom:12}}>{error}</div>}
+    <Btn onClick={confirm} disabled={!checked||busy} style={{width:"100%",padding:13,opacity:checked&&!busy?1:.45}}>{busy?"Saving…":"Confirm and continue"}</Btn>
+    <button onClick={onSignOut} style={{width:"100%",marginTop:10,background:"none",border:"none",color:C.muted,cursor:"pointer",padding:8}}>Sign out</button>
+  </div></div>;
+}
+
 // ─── REPORT MODAL ─────────────────────────────────────────────
-function ReportModal({postId,onClose}) {
+function ReportModal({postId,targetType="post",targetId,onClose}) {
   const [r,setR]=useState("");
   const [done,setDone]=useState(false);
-  const [failed,setFailed]=useState(false);
+  const [failed,setFailed]=useState(false); const [details,setDetails]=useState("");
   const opts=["Spam or advertising","Inappropriate content","Misleading info","Harassment","Other"];
   const submit=async()=>{
     if(!r||done)return;
     try{
-      const {data:{user}}=await supabase.auth.getUser();
-      const {error}=await supabase.from("reports").insert({reporter_id:user?.id||null,post_id:postId,reason:r});
-      if(error) throw error;
+      const {error}=await supabase.rpc("submit_report",{p_target_type:targetType,p_target_id:targetId||postId,p_reason:r,p_details:details.trim()||null});
+      if(error){
+        // Old database without 0038: legacy post report path only.
+        if(targetType!=="post") throw error;
+        const {data:{user}}=await supabase.auth.getUser();
+        const legacy=await supabase.from("reports").insert({reporter_id:user?.id||null,post_id:postId,reason:r});
+        if(legacy.error) throw legacy.error;
+      }
       setDone(true);
     }catch(e){ console.error("Report failed:",e); setFailed(true); }
   };
@@ -512,7 +552,7 @@ function ReportModal({postId,onClose}) {
         {!done&&<div style={{display:"flex",flexDirection:"column",gap:7,marginBottom:16}}>
           {opts.map(o=><button key={o} onClick={()=>setR(o)} style={{background:r===o?C.aS:C.surface,border:`1px solid ${r===o?C.accent:C.border}`,borderRadius:10,padding:"11px 14px",cursor:"pointer",color:r===o?C.accent:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,textAlign:"left",transition:"all .15s"}}>{o}</button>)}
         </div>}
-        {failed&&<div style={{color:C.accent,fontSize:12,marginBottom:10}}>Could not send the report. Please try again.</div>}
+        {!done&&<textarea value={details} onChange={e=>setDetails(e.target.value.slice(0,1000))} placeholder="Details (optional)" style={{width:"100%",boxSizing:"border-box",background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:10,color:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,marginBottom:12,minHeight:64}}/>}{failed&&<div style={{color:C.accent,fontSize:12,marginBottom:10}}>Could not send the report. Please try again.</div>}
         <div style={{display:"flex",gap:9}}>
           <Btn ghost onClick={onClose} style={{flex:1,padding:11}}>{done?"Close":"Cancel"}</Btn>
           {!done&&<Btn onClick={submit} style={{flex:1,padding:11,opacity:r?1:.4}}>Submit</Btn>}
@@ -715,7 +755,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
             </div>
             <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2,flexWrap:"wrap"}}><span style={{color:C.muted,fontSize:11}}>{p.time}</span><CatBadge id={p.cat}/></div>
           </div>
-          <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>📍 {p.dist!=null?p.dist+"km":(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
+          <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>📍 {p.dist!=null?distBand(p.dist).label:(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
           <WeatherBadge post={p}/>
         </div>
 
@@ -1310,7 +1350,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
-        <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
+        <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?distBand(post.dist).label:(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1524,7 +1564,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
           <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
-        <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?post.dist+"km":post.locZone==="none"?"No location":"Unknown"}</span>
+        <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?distBand(post.dist).label:post.locZone==="none"?"No location":"Unknown"}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1791,7 +1831,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
             <span style={{fontSize:18,flexShrink:0}}>📡</span>
             <div style={{flex:1}}>
               <div style={{fontSize:13,fontWeight:600,color:notifyNearby?C.gold:C.text}}>Notify nearby people</div>
-              <div style={{fontSize:11,color:C.muted,marginTop:2,lineHeight:1.5}}>Alert people near this post, within about 500 m of where you post, so they see it even if they are not scrolling. Max once per person per 24h.</div>
+              <div style={{fontSize:11,color:C.muted,marginTop:2,lineHeight:1.5}}>Alert people near this post, within about 2 km of the blurred post area, so they see it even if they are not scrolling. Max once per person per 24h.</div>
             </div>
             <div onClick={()=>setNotifyNearby(n=>!n)} style={{width:44,height:26,borderRadius:13,background:notifyNearby?C.gold:C.border,cursor:"pointer",position:"relative",transition:"background .25s",flexShrink:0}}>
               <div style={{position:"absolute",top:3,left:notifyNearby?20:3,width:20,height:20,borderRadius:"50%",background:"white",transition:"left .25s",boxShadow:"0 1px 4px rgba(0,0,0,.3)"}}/>
@@ -1879,7 +1919,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4],autoPan:true}).setContent(`
         <div style="padding:11px 13px;font-family:'DM Sans',sans-serif">
           <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
-          <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?post.dist+"km":(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
+          <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?distBand(post.dist).label:(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
           <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
           <div style="margin-top:7px;font-size:10px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
           <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
@@ -2130,9 +2170,8 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
     if(!supabase) return;
     setDeletingAccount(true); setDeleteError(null);
     try{
-      const {data:{session}}=await supabase.auth.getSession();
-      const res=await fetch("https://beviaptrjwywlhwkosyz.supabase.co/functions/v1/delete-account",{method:"POST",headers:{Authorization:"Bearer "+(session?.access_token||""),apikey:supabase.supabaseKey,"Content-Type":"application/json"}});
-      if(!res.ok) throw new Error("delete failed");
+      const {data,error:fnErr}=await supabase.functions.invoke("delete-account",{body:{}});
+      if(fnErr||data?.deleted!==true) throw new Error("delete failed");
       // Sign out after deletion. The default (global) sign-out keeps the
       // local session if the server revoke fails, so fall back to a
       // local sign-out, which always clears this device. The auth
@@ -2454,7 +2493,8 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
       heldNames=Object.fromEntries((profs||[]).map(p=>[p.id,p.username||p.display_name||"Someone"]));
     }
     setHeld(heldList.map(p=>({...p,authorName:heldNames[p.user_id]||"Someone"})));
-    const {data,error}=await supabase.from("reports").select("id,reporter_id,post_id,reason,status,created_at").order("created_at",{ascending:false}).limit(100);
+    let {data,error}=await supabase.rpc("admin_report_queue",{p_status:null,p_limit:100});
+    if(error){ const legacy=await supabase.from("reports").select("id,reporter_id,post_id,reason,status,created_at").order("created_at",{ascending:false}).limit(100); data=legacy.data; error=legacy.error; }
     if(error){ console.error("load reports",error); setError("Could not load reports: "+(error.message||"please try again.")); setLoading(false); return; }
     const rows=data||[];
     const postIds=[...new Set(rows.map(r=>r.post_id).filter(Boolean))];
@@ -2463,19 +2503,20 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
       const {data:posts}=await supabase.from("posts").select("id,user_id,content,image_url,category,created_at").in("id",postIds);
       postsById=Object.fromEntries((posts||[]).map(p=>[p.id,p]));
     }
-    const personIds=[...new Set([...rows.map(r=>r.reporter_id),...Object.values(postsById).map(p=>p.user_id)])];
+    const personIds=[...new Set([...rows.map(r=>r.reporter_id),...rows.map(r=>r.reported_user_id),...Object.values(postsById).map(p=>p.user_id)].filter(Boolean))];
     let names={};
     if(personIds.length){
       const {data:profs}=await supabase.from("profiles").select("id,username,display_name").in("id",personIds);
       names=Object.fromEntries((profs||[]).map(p=>[p.id,p.username||p.display_name||"Someone"]));
     }
-    setReports(rows.map(r=>({...r,post:postsById[r.post_id]||null,reporterName:names[r.reporter_id]||"Someone",authorName:postsById[r.post_id]?names[postsById[r.post_id].user_id]||"Someone":"(post already removed)"})));
+    setReports(rows.map(r=>({...r,post:postsById[r.post_id]||null,reporterName:names[r.reporter_id]||"Someone",authorName:names[r.reported_user_id]||(postsById[r.post_id]?names[postsById[r.post_id].user_id]||"Someone":"(removed)")})));
     setLoading(false);
     if(onCountChange) onCountChange(rows.filter(r=>r.status==="open").length);
   };
   useEffect(()=>{ load(); },[]);
   const setStatus=async(r,status)=>{
-    const {error}=await supabase.from("reports").update({status}).eq("id",r.id);
+    let {error}=await supabase.rpc("admin_review_report",{p_report_id:r.id,p_status:status,p_note:null});
+    if(error){ const legacy=await supabase.from("reports").update({status}).eq("id",r.id); error=legacy.error; }
     if(error){ setError("Could not update the report: "+(error.message||"please try again.")); return; }
     load();
   };
@@ -2505,7 +2546,7 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
         <button onClick={onBack} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,width:32,height:32,cursor:"pointer",color:C.text,fontSize:15}}>←</button>
         <div style={{flex:1}}>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:20}}>Moderation</div>
-          <div style={{color:C.muted,fontSize:12}}>Reported posts · {openCount} open · {held.length} held</div>
+          <div style={{color:C.muted,fontSize:12}}>Reports · {openCount} open · {held.length} held</div>
         </div>
       </div>
       <div style={{display:"flex",background:C.surface,borderRadius:11,padding:3,border:`1px solid ${C.border}`,margin:"14px 0"}}>
@@ -2546,7 +2587,7 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
       :<div style={{display:"flex",flexDirection:"column",gap:10}}>
         {shown.map(r=>(
           <div key={r.id} style={{background:C.card,border:`1px solid ${r.status==="open"?C.aG:C.border}`,borderRadius:13,padding:"13px 14px"}}>
-            <div style={{fontSize:13,lineHeight:1.55,marginBottom:8}}>{r.post?r.post.content:"(post already removed)"}</div>
+            <div style={{fontSize:11,color:C.accent,fontWeight:700,marginBottom:5,textTransform:"uppercase"}}>{(r.target_type||"post").replace(/_/g," ")}</div><div style={{fontSize:13,lineHeight:1.55,marginBottom:8}}>{r.snapshot_text||r.post?.content||"(content removed)"}</div>{r.details&&<div style={{fontSize:12,color:C.muted,marginBottom:8}}>Details: {r.details}</div>}
             {r.post?.image_url&&<img src={r.post.image_url} alt="Reported post photo" loading="lazy" decoding="async" style={{width:"100%",borderRadius:9,marginBottom:8,display:"block"}}/>}
             <div style={{fontSize:11,color:C.muted,lineHeight:1.7,marginBottom:10}}>
               By @{r.authorName} · {r.post?.category||""} · {timeAgo(r.post?.created_at||r.created_at)}<br/>
@@ -2555,9 +2596,10 @@ function ModerationScreen({onBack,onPostRemoved,onCountChange}) {
             </div>
             {r.status==="open"&&<div style={{display:"flex",gap:9}}>
               <button onClick={()=>setStatus(r,"dismissed")} style={{flex:1,background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,padding:"9px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Dismiss</button>
-              {confirmRemove===r.id
+              {r.post_id&&(confirmRemove===r.id
                 ?<button onClick={()=>removePost(r)} style={{flex:1,background:"#ff4d6d",border:"none",borderRadius:9,padding:"9px 0",cursor:"pointer",color:"#fff",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Tap again to remove post</button>
-                :<button onClick={()=>setConfirmRemove(r.id)} style={{flex:1,background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:9,padding:"9px 0",cursor:"pointer",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Remove post</button>}
+                :<button onClick={()=>setConfirmRemove(r.id)} style={{flex:1,background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:9,padding:"9px 0",cursor:"pointer",color:"#ff8fa0",fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Remove post</button>)}
+              {!r.post_id&&<button onClick={()=>setStatus(r,"resolved")} style={{flex:1,background:"rgba(61,220,132,.12)",border:"1px solid rgba(61,220,132,.4)",borderRadius:9,padding:"9px 0",cursor:"pointer",color:C.green,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12}}>Resolve</button>}
             </div>}
           </div>
         ))}
@@ -2680,6 +2722,10 @@ function PrivacySettingsScreen({tier,privacySettings,onUpdate,onBack}) {
       <Row icon="💬" title="Free to Chat visibility"
         desc="When on, you appear in nearby people's Chat tab. Turn off to be completely invisible while still browsing."
         value={settings.freeToChat} onChange={save("freeToChat")}/>
+
+      <Row icon="📍" title="Nearby visibility"
+        desc="Off by default, including existing accounts. When on, verified accounts older than 24 hours can see only a coarse distance band: within 5 km, 5–15 km, or 15–50 km. Switching off removes you immediately."
+        value={!!settings.nearbyVisible} onChange={v=>save("nearbyVisible")(v)}/>
 
       <Row icon="⚠️" title="Exact pin"
         desc="Lets you choose Exact spot when posting, so the pin drops precisely where you post instead of being blurred to the area. Needs this switch on."
@@ -2838,6 +2884,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
           </div>
         )}
 
+        {!isMe&&profileUser.id&&<div style={{marginBottom:16}}><ReportButton targetType="user" targetId={profileUser.id} label="⚑ Report this person" style={{width:"100%",background:"none",border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 0",cursor:"pointer",color:C.muted,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}/></div>}
         {/* Their posts: only the poster sees their own post list on
             their profile. Other people see totals only. */}
         {isMe&&<div style={{marginBottom:12}}>
@@ -2877,7 +2924,7 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
 }
 
 // ─── UNIFIED CHAT TAB ─────────────────────────────────────────
-function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onCreateChannel,onDeleteChannel,onViewProfile,nearby=[],loc,locationError,onRetryLocation}) {
+function ChatTab({myStatus,nearbyVisible,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChannel,groups,channels,tier,user,onCreateGroup,onDeleteGroup,onCreateChannel,onDeleteChannel,onViewProfile,nearby=[],loc,locationError,onRetryLocation}) {
   const [section,setSection]=useState("people"); // people | groups | channels | dms
   // Land on DMs when there are unread messages, so the sender is visible at once.
   useEffect(()=>{ if((convos||[]).some(c=>c.unread>0)) setSection("dms"); },[]);
@@ -2906,7 +2953,7 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
         <div style={{width:36,height:36,borderRadius:11,background:myStatus?"rgba(61,220,132,.15)":C.card,border:`1px solid ${myStatus?C.green:C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,transition:"all .2s"}}>💬</div>
         <div style={{flex:1}}>
           <div style={{fontSize:13,fontWeight:600,color:myStatus?C.green:C.text,fontFamily:"Syne,sans-serif"}}>Free to Chat {myStatus&&<span style={{fontSize:9,background:"rgba(61,220,132,.2)",color:C.green,borderRadius:4,padding:"1px 5px",fontWeight:700}}>● ON</span>}</div>
-          <div style={{fontSize:11,color:C.muted,marginTop:1}}>{myStatus?"Visible to people nearby · tap to turn off":"Off — tap to become visible nearby"}</div>
+          <div style={{fontSize:11,color:C.muted,marginTop:1}}>{myStatus?"Free to Chat on · Nearby visibility is separate in Privacy settings":"Off — Nearby visibility is separate in Privacy settings"}</div>
         </div>
         <div style={{width:40,height:24,borderRadius:12,background:myStatus?C.green:C.border,position:"relative",flexShrink:0,transition:"background .25s"}}>
           <div style={{position:"absolute",top:2,left:myStatus?18:2,width:20,height:20,borderRadius:"50%",background:"white",transition:"left .25s",boxShadow:"0 1px 3px rgba(0,0,0,.3)"}}/>
@@ -2947,7 +2994,12 @@ function ChatTab({myStatus,onStatusToggle,convos,onOpenDM,onOpenGroup,onOpenChan
               <div style={{color:C.muted,fontSize:12,lineHeight:1.6,marginBottom:10}}>ShareMe needs your location to show people near you. Turn location on for ShareMe, then tap Retry.</div>
               <button onClick={onRetryLocation} style={{background:C.accent,border:"none",borderRadius:8,padding:"8px 16px",color:"white",fontSize:12,fontWeight:700,cursor:"pointer"}}>Retry location</button>
             </div>}
-            {myStatus&&loc&&nearby.length===0&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
+            {myStatus&&!nearbyVisible&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
+              <div style={{fontSize:24,marginBottom:8}}>📍</div>
+              <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>Nearby visibility is off</div>
+              <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Nearby is opt-in for everyone. Turn it on in Profile, Privacy settings. Verified accounts can use Nearby after 24 hours, and people see only a coarse distance band.</div>
+            </div>}
+            {myStatus&&nearbyVisible&&loc&&nearby.length===0&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"13px 15px",textAlign:"center"}}>
               <div style={{fontSize:24,marginBottom:8}}>👥</div>
               <div style={{fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:14,marginBottom:4}}>No one is free to chat nearby — yet</div>
               <div style={{color:C.muted,fontSize:12,lineHeight:1.6}}>Your location is on. When someone nearby turns Free to Chat on, they'll appear here.</div>
@@ -3155,7 +3207,7 @@ function GroupChatScreen({group,onBack,user,onLeave,onSend,onViewProfile}) {
           <div style={{fontWeight:700,fontSize:14,fontFamily:"Syne,sans-serif",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{group.name}</div>
           <button type="button" onClick={()=>setShowMembers(true)} style={{background:"none",border:"none",padding:0,cursor:"pointer",fontSize:11,color:C.green,fontFamily:"DM Sans,sans-serif",textAlign:"left"}}>● {group.members} members · proximity group ›</button>
         </div>
-        <button onClick={onLeave} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 9px",cursor:"pointer",color:C.muted,fontSize:11}}>Leave</button>
+        <ReportButton targetType="group" targetId={group.id} label="⚑"/><button onClick={onLeave} style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,padding:"5px 9px",cursor:"pointer",color:C.muted,fontSize:11}}>Leave</button>
       </div>
       <div style={{background:"rgba(104,104,160,.06)",borderBottom:`1px solid ${C.border}`,padding:"7px 14px",fontSize:11,color:C.muted,display:"flex",gap:7,alignItems:"center",flexShrink:0}}>
         <span>📍</span><span>Group disappears when everyone leaves · 24h grace period after last member exits</span>
@@ -3169,7 +3221,7 @@ function GroupChatScreen({group,onBack,user,onLeave,onSend,onViewProfile}) {
               {!m.mine&&<div style={{fontSize:10,color:C.muted,marginBottom:2}}>@{m.user}</div>}
               <div style={{background:m.mine?C.accent:C.card,border:m.mine?"none":`1px solid ${C.border}`,borderRadius:m.mine?"13px 13px 3px 13px":"13px 13px 13px 3px",padding:"8px 12px",boxShadow:m.mine?`0 2px 8px ${C.aG}`:""}}>
                 <div style={{fontSize:13,lineHeight:1.5,color:m.mine?"white":C.text}}>{m.text}</div>
-                <div style={{fontSize:9,color:m.mine?"rgba(255,255,255,.55)":C.muted,marginTop:3,textAlign:m.mine?"right":"left"}}>{m.time}</div>
+                <div style={{fontSize:9,color:m.mine?"rgba(255,255,255,.55)":C.muted,marginTop:3,textAlign:m.mine?"right":"left"}}>{m.time} {!m.mine&&<ReportButton targetType="group_message" targetId={m.id} label="⚑" style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}/>}</div>
               </div>
             </div>
           </div>
@@ -3265,7 +3317,7 @@ function ChannelScreen({channel,onBack,onToggleFollow,user,onSend}) {
           <div style={{fontWeight:700,fontSize:14,fontFamily:"Syne,sans-serif",display:"flex",alignItems:"center",gap:6}}>{channel.name}{channel.verified&&<span style={{color:C.green,fontSize:12}}>✓</span>}</div>
           <div style={{fontSize:11,color:C.muted}}>👥 {channel.followers.toLocaleString()} followers · {(()=>{const b=distBand(channel.dist);return <span style={{color:b.color}}>{b.label}</span>})()}</div>
         </div>
-        <button onClick={()=>{setFollowing(f=>!f);onToggleFollow(channel.id);}}
+        <ReportButton targetType="channel" targetId={channel.id} label="⚑"/><button onClick={()=>{setFollowing(f=>!f);onToggleFollow(channel.id);}}
           style={{background:following?C.surface:C.aS,border:`1px solid ${following?C.border:C.accent}`,borderRadius:9,padding:"7px 13px",cursor:"pointer",color:following?C.muted:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:12,flexShrink:0}}>
           {following?"Following ✓":"Follow"}
         </button>
@@ -3280,7 +3332,7 @@ function ChannelScreen({channel,onBack,onToggleFollow,user,onSend}) {
             <div style={{fontSize:11,color:C.muted,marginBottom:5}}>@{p.user} · {p.time}</div>
             <p style={{fontSize:14,lineHeight:1.6,marginBottom:8}}>{p.text}</p>
             <div style={{display:"flex",gap:12,alignItems:"center"}}>
-              <span style={{marginLeft:"auto",fontSize:9,color:C.gold,background:C.gS,borderRadius:4,padding:"1px 6px",fontWeight:700}}>BROADCAST</span>
+              <span style={{marginLeft:"auto",display:"flex",gap:8,alignItems:"center"}}>{!isOwner&&<ReportButton targetType="channel_message" targetId={p.id}/>}<span style={{fontSize:9,color:C.gold,background:C.gS,borderRadius:4,padding:"1px 6px",fontWeight:700}}>BROADCAST</span></span>
             </div>
           </div>
         ))}
@@ -3371,7 +3423,7 @@ function ChatScreen({convo,onBack,onSend,myStatus,tier,onViewProfile}) {
             {isHistory?"📖 Read-only history":inGrace?"⏳ Grace period active":canSend?(()=>{const b=distBand(person.dist);return `● ${b.label}`;})():"Out of range"}
           </div>
         </button>
-        {!isHistory&&(()=>{const b=distBand(person.dist);return(
+        {person.id&&<ReportButton targetType="user" targetId={person.id} label="⚑"/>}{!isHistory&&(()=>{const b=distBand(person.dist);return(
           <div style={{background:`${b.color}18`,border:`1px solid ${b.color}33`,borderRadius:8,padding:"5px 10px",textAlign:"center",flexShrink:0}}>
             <div style={{fontSize:10,color:b.color,fontWeight:700,whiteSpace:"nowrap"}}>{b.label}</div>
           </div>
@@ -3410,7 +3462,7 @@ function ChatScreen({convo,onBack,onSend,myStatus,tier,onViewProfile}) {
           <div key={m.id} style={{display:"flex",justifyContent:m.mine?"flex-end":"flex-start"}}>
             <div style={{maxWidth:"75%",background:m.mine?C.accent:C.card,border:m.mine?"none":`1px solid ${C.border}`,borderRadius:m.mine?"14px 14px 3px 14px":"14px 14px 14px 3px",padding:"9px 13px",boxShadow:m.mine?`0 2px 10px ${C.aG}`:"",opacity:isHistory?.75:1}}>
               <div style={{fontSize:14,lineHeight:1.5,color:m.mine?"white":C.text}}>{m.text}</div>
-              <div style={{fontSize:10,color:m.mine?"rgba(255,255,255,.55)":C.muted,marginTop:4,textAlign:m.mine?"right":"left"}}>{m.time}</div>
+              <div style={{fontSize:10,color:m.mine?"rgba(255,255,255,.55)":C.muted,marginTop:4,textAlign:m.mine?"right":"left"}}>{m.time} {!m.mine&&<ReportButton targetType="message" targetId={m.id} label="⚑" style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}/>}</div>
             </div>
           </div>
         ))}
@@ -3764,14 +3816,15 @@ export default function App() {
   const [convos,setConvos]=useState(INIT_CONVOS);
   const [groups,setGroups]=useState(INIT_GROUPS);
   const [channels,setChannels]=useState(INIT_CHANNELS);
-  const [blockedIds,setBlockedIds]=useState(new Set()); // ids of users this account blocked (public.blocks)
+  const [blockedIds,setBlockedIds]=useState(new Set());
+  const nearbyBandCacheRef=useRef({at:0,byId:{}}); // ids of users this account blocked (public.blocks)
   const [activeChat,setActiveChat]=useState(null); // {type:"dm"|"group"|"channel", data}
   const [showCreateGroup,setShowCreateGroup]=useState(false);
   const [showCreateChannel,setShowCreateChannel]=useState(false);
   const [msgUnread,setMsgUnread]=useState(0);
   // Privacy — ghost by default
   const [privacySettings,setPrivacySettings]=useState({
-    defaultZone:"area", freeToChat:false,
+    defaultZone:"area", freeToChat:false, nearbyVisible:false,
     allowExactPin:false,
   });
   const [bprefs,setBprefs]=useState({...DEFAULT_BPREFS});
@@ -3801,7 +3854,7 @@ export default function App() {
     setShowOnboarding(false); setShowModeration(false); setSC(false); setShowCreateGroup(false); setShowCreateChannel(false);
     setActiveChat(null); setTab("feed");
     setMyStatus(false);
-    setPrivacySettings({defaultZone:"area",freeToChat:false,allowExactPin:false});
+    setPrivacySettings({defaultZone:"area",freeToChat:false,nearbyVisible:false,allowExactPin:false});
     setBprefs({...DEFAULT_BPREFS});
     setOpenReportCount(0); setExportState(null); setUpConf(null); setToast(null); setPostError(null); setReturnedFromCheckout(false);
   };
@@ -3836,6 +3889,7 @@ export default function App() {
           name:session.user.user_metadata?.full_name||session.user.email?.split("@")[0]||"You",
           email:session.user.email,
           emailConfirmed:!!session.user.email_confirmed_at,
+          createdAt:session.user.created_at,
           provider:session.user.app_metadata?.provider||"email",
         });
         setAuthed(true);
@@ -3856,6 +3910,7 @@ export default function App() {
           name:session.user.user_metadata?.full_name||session.user.email?.split("@")[0]||"You",
           email:session.user.email,
           emailConfirmed:!!session.user.email_confirmed_at,
+          createdAt:session.user.created_at,
           provider:session.user.app_metadata?.provider||"email",
         });
         setAuthed(true);
@@ -4110,36 +4165,31 @@ export default function App() {
   const [nearby,setNearby]=useState([]);
   useEffect(()=>{
     if(!supabase||!user?.id||!loc||locIsLastKnown) return; // never publish a stale place as fresh
-    supabase.from("profiles").update({last_lat:loc.lat,last_lng:loc.lng,last_seen:new Date().toISOString()}).eq("id",user.id)
+    supabase.rpc("update_presence",{p_lat:loc.lat,p_lng:loc.lng})
       .then(({error})=>{ if(error) console.error("publish location",error); });
   },[loc,locIsLastKnown,user?.id]);
   useEffect(()=>{
     if(!supabase||!user?.id) return;
-    const beat=()=>{ if(document.visibilityState==="visible") supabase.from("profiles").update({last_seen:new Date().toISOString()}).eq("id",user.id).then(({error})=>{if(error)console.error("presence heartbeat",error);}); };
+    const beat=()=>{ if(document.visibilityState==="visible") supabase.rpc("presence_heartbeat").then(({error})=>{if(error)console.error("presence heartbeat",error);}); };
     beat();
     const iv=setInterval(beat,60000);
     document.addEventListener("visibilitychange",beat);
     return ()=>{clearInterval(iv);document.removeEventListener("visibilitychange",beat);};
   },[user?.id]);
   useEffect(()=>{
-    if(!authed||!supabase||!user?.id||!loc||locIsLastKnown||!myStatus){ setNearby([]); return; } // nearby people need a fresh location, not the last known place
+    if(!authed||!supabase||!user?.id||!loc||locIsLastKnown||!myStatus||!privacySettings.nearbyVisible){ setNearby([]); return; } // nearby people need a fresh location, not the last known place
     let cancelled=false;
     (async()=>{
-      const t=gT(tier);
-      // World tier radius is Infinity, but JSON has no Infinity: supabase-js
-      // sends null instead, and "dist <= NULL" is never true, so a World
-      // user got an empty People list and could not see anyone free to
-      // chat. Send 20,000 km (half the planet) instead — it covers everyone.
-      const {data,error}=await supabase.rpc("nearby_users",{p_lat:loc.lat,p_lng:loc.lng,p_radius_km:t.r===Infinity?20000:t.r});
+      const {data,error}=await supabase.rpc("nearby_people");
       if(error||cancelled){ if(error) console.error("load nearby",error); return; }
       const list=(data||[]).map(r=>{
         const name=r.username||r.display_name||"user";
-        return {id:r.id,user:name,av:name.slice(0,2).toUpperCase(),avatar:r.avatar_url||null,bio:r.bio||"",status:true,online:isOnlineRecent(r.last_seen),lastSeen:r.last_seen||null,dist:r.dist_km||0};
+        return {id:r.id,user:name,av:name.slice(0,2).toUpperCase(),avatar:r.avatar_url||null,bio:r.bio||"",status:true,online:!!r.is_active,lastSeen:null,dist:BAND_KM[r.band]??null};
       });
-      if(!cancelled) setNearby(list.filter(person=>person.online));
+      if(!cancelled) setNearby(list);
     })();
     return ()=>{cancelled=true;};
-  },[authed,loc,myStatus,tier]);
+  },[authed,loc,myStatus,privacySettings.nearbyVisible]);
 
   const like=async(id,l)=>{
     setPosts(ps=>ps.map(p=>p.id===id?{...p,likes:p.likes+(l?1:-1),likedByMe:l}:p));
@@ -4163,7 +4213,7 @@ export default function App() {
     const {error}=liked
       ? await supabase.from("comment_likes").insert({comment_id:commentId,user_id:user.id})
       : await supabase.from("comment_likes").delete().eq("comment_id",commentId).eq("user_id",user.id);
-    if(error){ console.error("comment like",error); showToast("Could not save your comment like. Please try again."); }
+    if(error){ console.error("comment like",error); showToast(friendlyWriteError(error,"Could not save your comment like. Please try again.")); }
   };
   const comment=async(pid,txt)=>{
     const uname = user.name.toLowerCase().replace(/ /g,"_");
@@ -4185,7 +4235,7 @@ export default function App() {
       // Never show a comment that did not save (12 Dec 2026): the old
       // code added it to the screen even when the insert failed, so it
       // looked live and then vanished on reload, as if it was deleted.
-      if(error){ console.error("comment", error); showToast("Could not save your comment. Please try again."); return; }
+      if(error){ console.error("comment", error); showToast(friendlyWriteError(error,"Could not save your comment. Please try again.")); return; }
       if(data?.id) { cid = data.id;
         const post=posts.find(p=>p.id===pid); if(post?.uid) notifyUser(post.uid,"comment",pid,`${user.name} commented on your post: ${txt.slice(0,80)}`); }
     }
@@ -4252,7 +4302,7 @@ export default function App() {
       try{
         const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{post_id:dbId}});
         const decision=mod?.decision;
-        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby&&!noLocation) notifyNearbyUsers({postId:dbId,lat:loc?.lat??null,lng:loc?.lng??null,cat:p.cat,content:p.content}); }
+        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby&&!noLocation) notifyNearbyUsers({postId:dbId}); }
         else if(decision==="rejected"){
           setPosts(ps=>ps.filter(x=>x.id!==dbId));
           await supabase.from("posts").delete().eq("id",dbId);
@@ -4282,19 +4332,20 @@ export default function App() {
     const id=uid||user?.id;
     if(!supabase||!id)return;
     let {data}=await supabase.rpc("my_profile");
-    if(!data){ const fallback=await supabase.from("profiles").select("username,display_name,name_changes,bio,website,instagram,twitter,facebook,default_zone,allow_exact_pin,free_to_chat,is_admin,avatar_url,last_lat,last_lng,last_seen,age_confirmed_at,terms_version").eq("id",id).maybeSingle(); data=fallback.data; }
+    if(!data){ const fallback=await supabase.from("profiles").select("username,display_name,bio,website,instagram,twitter,facebook,free_to_chat,avatar_url").eq("id",id).maybeSingle(); data=fallback.data; }
     if(data){
       try{
         const pending=JSON.parse(localStorage.getItem("shareme_age_confirmation_pending")||"null");
         if(pending?.age_confirmed_at&&!data.age_confirmed_at){
-          const {error:ageErr}=await supabase.from("profiles").update({age_confirmed_at:pending.age_confirmed_at,terms_version:pending.terms_version||"2026-12-12"}).eq("id",id);
-          if(!ageErr){data.age_confirmed_at=pending.age_confirmed_at;data.terms_version=pending.terms_version||"2026-12-12";localStorage.removeItem("shareme_age_confirmation_pending");}
+          const {data:ageData,error:ageErr}=await supabase.rpc("confirm_age_and_terms",{p_terms_version:pending.terms_version||TERMS_VERSION});
+          if(!ageErr){data.age_confirmed_at=ageData?.age_confirmed_at||new Date().toISOString();data.terms_version=ageData?.terms_version||TERMS_VERSION;localStorage.removeItem("shareme_age_confirmation_pending");}
         }else if(data.age_confirmed_at){localStorage.removeItem("shareme_age_confirmation_pending");}
       }catch{}
       setProfile(data);
       setPrivacySettings({
         defaultZone:data.default_zone||"area",
         freeToChat:!!data.free_to_chat,
+        nearbyVisible:!!data.nearby_visible,
         allowExactPin:!!data.allow_exact_pin,
       });
       setMyStatus(!!data.free_to_chat);
@@ -4312,14 +4363,13 @@ export default function App() {
   const savePrivacySettings=async(next)=>{
     setPrivacySettings(next); setMyStatus(next.freeToChat);
     if(!supabase||!user?.id)return;
-    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
+    const {error}=await supabase.from("profiles").update({default_zone:next.defaultZone,free_to_chat:next.freeToChat,nearby_visible:!!next.nearbyVisible,allow_exact_pin:next.allowExactPin}).eq("id",user.id);
     if(error) console.error("save privacy",error);
   };
   const refreshTier=async(uid)=>{
     const id=uid||user?.id;
     if(!supabase||!id)return;
-    const {data}=await supabase.from("profiles").select("tier,launch_until").eq("id",id).maybeSingle();
-    if(!data)return;
+    // Free app: tier/launch columns are no longer public profile fields.
     // Launch offer: a running offer lifts a Free account to Local. A paid
     // tier always wins over the offer, and once the offer ends the account
     // falls back to its paid tier (Free if none) — no write is needed.
@@ -4424,29 +4474,12 @@ export default function App() {
   // alert goes to people nearby regardless of category, and the toggle
   // text says so. Tapping the alert opens the post (openNotif handles
   // any notification type that carries a post_id).
-  const notifyNearbyUsers=async({postId,lat,lng,cat,content})=>{
-    if(!supabase||!user?.id||lat==null||lng==null) return;
-    try{
-      const since=new Date(Date.now()-24*3600*1000).toISOString();
-      const {data:recent}=await supabase.from("notifications").select("user_id").eq("actor_id",user.id).eq("type","nearby_post").gte("created_at",since);
-      const alreadyNotified=new Set((recent||[]).map(r=>r.user_id));
-      const {data:profs}=await supabase.rpc("nearby_users",{p_lat:lat,p_lng:lng,p_radius_km:0.5});
-      const now=Date.now();
-      const recipients=(profs||[]).filter(pr=>{
-        if(pr.id===user.id) return false;
-        if(alreadyNotified.has(pr.id)) return false;
-        if(blockedIds&&blockedIds.has(pr.id)) return false;
-        if(pr.last_seen&&now-Date.parse(pr.last_seen)>24*3600*1000) return false;
-        return pr.dist_km!=null&&pr.dist_km<=0.5;
-      }).slice(0,50);
-      if(!recipients.length) return;
-      const catLabel=(CATS.find(c=>c.id===cat)?.l)||"help";
-      const snippet=(content||"").slice(0,80);
-      const rows=recipients.map(pr=>({user_id:pr.id,actor_id:user.id,type:"nearby_post",post_id:postId,content:`${user.name} shared nearby in ${catLabel}: ${snippet}`}));
-      const {error}=await supabase.from("notifications").insert(rows);
-      if(error) console.error("notify nearby",error);
-      else showToast(`Notified ${rows.length} ${rows.length===1?"person":"people"} nearby ✓`);
-    }catch(e){ console.error("notify nearby",e); }
+  const notifyNearbyUsers=async({postId})=>{
+    if(!supabase||!user?.id||!postId) return;
+    // Server measures only from the blurred public post location and
+    // returns no count or recipient information.
+    const {error}=await supabase.rpc("notify_nearby_post",{p_post_id:postId});
+    if(error) console.error("notify nearby",error);
   };
   const loadNotifs=async()=>{
     if(!supabase||!user?.id) return;
@@ -4504,7 +4537,7 @@ export default function App() {
     setExportState("Preparing your download…");
     try{
       const [prof,myPosts,myComments,myLikes,myMessages,myNotifs,myReports,mySubs]=await Promise.all([
-        supabase.rpc("my_profile").then(async r=>r.data?{data:r.data}:await supabase.from("profiles").select("*").eq("id",user.id).maybeSingle()),
+        supabase.rpc("my_profile").then(async r=>r.data?{data:r.data}:await supabase.from("profiles").select("id,username,display_name,bio,avatar_url,website,instagram,twitter,facebook,free_to_chat,nearby_visible,created_at").eq("id",user.id).maybeSingle()),
         supabase.from("posts").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("comments").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("post_likes").select("*").eq("user_id",user.id),
@@ -4541,9 +4574,12 @@ export default function App() {
     (data||[]).forEach(m=>{ const other=m.sender_id===user.id?m.receiver_id:m.sender_id; (byOther[other]=byOther[other]||[]).push(m); });
     const otherIds=Object.keys(byOther);
     if(!otherIds.length){ setConvos([]); return; }
-    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,last_seen,avatar_url").in("id",otherIds);
-    const {data:nearby}=loc?await supabase.rpc("nearby_users",{p_lat:loc.lat,p_lng:loc.lng,p_radius_km:20000}):{data:[]};
-    const nearbyById=Object.fromEntries((nearby||[]).map(r=>[r.id,r]));
+    const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,avatar_url").in("id",otherIds);
+    let nearbyById=nearbyBandCacheRef.current.byId;
+    if(privacySettings.nearbyVisible&&Date.now()-nearbyBandCacheRef.current.at>5*60*1000){
+      const {data:nearby,error:nearbyError}=await supabase.rpc("nearby_people");
+      if(!nearbyError){ nearbyById=Object.fromEntries((nearby||[]).map(r=>[r.id,r])); nearbyBandCacheRef.current={at:Date.now(),byId:nearbyById}; }
+    }
     const byId=Object.fromEntries((profs||[]).map(pr=>[pr.id,pr]));
     // Per-chat read times from the database, so unread survives a reload.
     // No row for a chat means it was never opened: every incoming message counts.
@@ -4556,10 +4592,10 @@ export default function App() {
       // Unknown distance is null, never 0: a missing location on either
       // side used to default to 0 km, which read as in range.
       let dist=null;
-      if(nearbyById[oid]?.dist_km!=null) dist=nearbyById[oid].dist_km;
+      if(nearbyById[oid]?.band) dist=BAND_KM[nearbyById[oid].band]??null;
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
-      const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,online:isOnlineRecent(pr?.last_seen),lastSeen:pr?.last_seen||null,dist};
+      const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,online:!!nearbyById[oid]?.is_active,lastSeen:null,dist};
       return {id:"c-"+oid,with:withPerson,msgs,unread:unreadCount,graceUntil:null,active:dmIsActive(withPerson,gT(tier).r)};
     });
     setConvos(list);
@@ -4621,7 +4657,7 @@ export default function App() {
     const otherId=activeChat?.data?.with?.id||convos.find(c=>c.id===convoId)?.with?.id;
     if(!otherId) return;
     const {error}=await supabase.from("messages").insert({sender_id:user.id,receiver_id:otherId,content:msg.text});
-    if(error) console.error("send message",error);
+    if(error){console.error("send message",error);showToast(friendlyWriteError(error,"Message could not be sent."));}
     else notifyUser(otherId,"message",null,`${user.name} sent you a message`);
   };
 
@@ -4733,7 +4769,7 @@ export default function App() {
     setActiveChat(prev=>prev?.data?.id===gid?{...prev,data:{...prev.data,msgs:[...prev.data.msgs,msg]}}:prev);
     if(!supabase||!user?.id) return;
     const {error}=await supabase.from("group_messages").insert({group_id:gid,user_id:user.id,content:msg.text});
-    if(error) console.error("send group message",error);
+    if(error){console.error("send group message",error);showToast(friendlyWriteError(error,"Message could not be sent."));}
   };
 
   // Channel handlers — channels are real Supabase rows (channels,
@@ -4806,7 +4842,7 @@ export default function App() {
   const blockUser=async userId=>{
     if(!supabase||!user?.id||!userId||userId===user.id) return;
     const {error}=await supabase.from("blocks").insert({blocker_id:user.id,blocked_id:userId});
-    if(error){ console.error("block user",error); showToast("Could not block this person. Please try again."); return; }
+    if(error){ console.error("block user",error); showToast(friendlyWriteError(error,"Could not block this person. Please try again.")); return; }
     setBlockedIds(prev=>new Set(prev).add(userId));
     showToast("Blocked");
   };
@@ -4883,7 +4919,7 @@ export default function App() {
     setActiveChat(prev=>prev?.data?.id===cid?{...prev,data:{...prev.data,msgs:[...prev.data.msgs,msg],lastPost:{text:msg.text,time:msg.time}}}:prev);
     if(!supabase||!user?.id) return;
     const {error}=await supabase.from("channel_messages").insert({channel_id:cid,user_id:user.id,content:msg.text});
-    if(error) console.error("send channel broadcast",error);
+    if(error){console.error("send channel broadcast",error);showToast(friendlyWriteError(error,"Broadcast could not be sent."));}
   };
 
   const t=gT(tier);
@@ -4914,6 +4950,7 @@ export default function App() {
     }
     return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/><CookieNotice/></>;
   }
+  if(profile&&!profile.age_confirmed_at) return <><GS/><AgeConfirmationScreen onSignOut={handleSignOut} onConfirmed={d=>setProfile(pr=>({...pr,age_confirmed_at:d?.age_confirmed_at||new Date().toISOString(),terms_version:d?.terms_version||TERMS_VERSION}))}/><CookieNotice/></>;
   if(showOnboarding) return <><GS/><OnboardingScreen onDone={p=>{setBprefs(p);setShowOnboarding(false);}}/><CookieNotice/></>;
 
   // Determine if we're showing an active chat/group/channel thread
@@ -4965,7 +5002,7 @@ export default function App() {
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
               nearby={nearby} loc={loc} locationError={locationError} onRetryLocation={retryLocation}
-              myStatus={myStatus} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
+              myStatus={myStatus} nearbyVisible={privacySettings.nearbyVisible} onStatusToggle={()=>savePrivacySettings({...privacySettings,freeToChat:!privacySettings.freeToChat})}
               convos={convos} onOpenDM={openDM}
               groups={groups} onOpenGroup={openGroup} onCreateGroup={()=>setShowCreateGroup(true)} onDeleteGroup={deleteGroup}
               channels={channels} onOpenChannel={openChannel} onCreateChannel={()=>setShowCreateChannel(true)} onDeleteChannel={deleteChannel}
