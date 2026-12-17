@@ -1733,7 +1733,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
         {/* ── REACH SLIDER (free) ─────────────────────────────── */}
-        {locZone==="none"&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.orange,lineHeight:1.5}}>No location chosen, so this posts as World only. Choose a location anchor above to pick 1 km to 500 km reach.</div>}
+        {locZone==="none"&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.orange,lineHeight:1.5}}>No location chosen, so this posts as World only. Choose a location anchor below to pick 1 km to 500 km reach.</div>}
         {locZone!=="none"&&(
           <div style={{marginBottom:14}}>
             <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>📡 HOW FAR SHOULD THIS POST TRAVEL?</div>
