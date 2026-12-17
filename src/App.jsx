@@ -1732,6 +1732,24 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
         {type==="link"&&<div style={{fontSize:11,color:C.muted,margin:"-4px 0 10px",lineHeight:1.5}}>Every link gets a preview: YouTube, Instagram, Spotify, SoundCloud and Dropbox music play inside ShareMe, Google Maps shows a map, Netflix shows its poster, other links show their title and image.</div>}
         {linkErr&&<div style={{background:"rgba(255,77,109,.08)",border:"1px solid rgba(255,77,109,.35)",borderRadius:9,padding:"9px 12px",fontSize:12,color:"#ff8fa0",marginBottom:10}}>{linkErr}</div>}
         <Inp placeholder="Tags (comma separated)" value={tags} onChange={e=>setTags(e.target.value)} style={{marginBottom:12}}/>
+        {/* ── REACH SLIDER (free) ─────────────────────────────── */}
+        {locZone==="none"&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.orange,lineHeight:1.5}}>No location chosen, so this posts as World only. Choose a location anchor above to pick 1 km to 500 km reach.</div>}
+        {locZone!=="none"&&(
+          <div style={{marginBottom:14}}>
+            <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>📡 HOW FAR SHOULD THIS POST TRAVEL?</div>
+            <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8}}>
+                <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,color:C.teal}}>{REACH_STEPS[reachIdx].label}</span>
+                <span style={{fontSize:11,color:C.muted}}>Reach</span>
+              </div>
+              <input type="range" min={0} max={worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1} step={1} value={Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)} onChange={e=>setReachIdx(Number(e.target.value))} aria-label="Post reach" style={{width:"100%",accentColor:C.teal,height:28,cursor:"pointer"}}/>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.muted,marginTop:2}}>
+                {REACH_STEPS.map((r,i)=><span key={r.label} style={{color:worldUsed&&i===REACH_STEPS.length-1?C.border:i===reachIdx?C.teal:C.muted,fontWeight:i===reachIdx?700:400,textDecoration:worldUsed&&i===REACH_STEPS.length-1?"line-through":"none"}}>{r.label}</span>)}
+              </div>
+              <div style={{fontSize:11,color:C.muted,marginTop:8,lineHeight:1.5}}>{REACH_STEPS[Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)].desc}{worldUsed?" World is already used in the last 24 hours, so it is locked until tomorrow.":""}</div>
+            </div>
+          </div>
+        )}
 
         {/* ── LOCATION ZONE PICKER ─────────────────────────── */}
         <div style={{marginBottom:14}}>
@@ -1787,24 +1805,6 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
             </div>
           )}
         </div>
-        {/* ── REACH SLIDER (free) ─────────────────────────────── */}
-        {locZone==="none"&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.orange,lineHeight:1.5}}>No location chosen, so this posts as World only. Choose a location anchor above to pick 1 km to 500 km reach.</div>}
-        {locZone!=="none"&&(
-          <div style={{marginBottom:14}}>
-            <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>📡 HOW FAR SHOULD THIS POST TRAVEL?</div>
-            <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"12px 14px"}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8}}>
-                <span style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:17,color:C.teal}}>{REACH_STEPS[reachIdx].label}</span>
-                <span style={{fontSize:11,color:C.muted}}>Reach</span>
-              </div>
-              <input type="range" min={0} max={worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1} step={1} value={Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)} onChange={e=>setReachIdx(Number(e.target.value))} aria-label="Post reach" style={{width:"100%",accentColor:C.teal,height:28,cursor:"pointer"}}/>
-              <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.muted,marginTop:2}}>
-                {REACH_STEPS.map((r,i)=><span key={r.label} style={{color:worldUsed&&i===REACH_STEPS.length-1?C.border:i===reachIdx?C.teal:C.muted,fontWeight:i===reachIdx?700:400,textDecoration:worldUsed&&i===REACH_STEPS.length-1?"line-through":"none"}}>{r.label}</span>)}
-              </div>
-              <div style={{fontSize:11,color:C.muted,marginTop:8,lineHeight:1.5}}>{REACH_STEPS[Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)].desc}{worldUsed?" World is already used in the last 24 hours, so it is locked until tomorrow.":""}</div>
-            </div>
-          </div>
-        )}
         {/* ── POST DURATION ──────────────────────────────────── */}
         <div style={{marginBottom:14}}>
           <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>⏱ POST DURATION</div>
@@ -4982,7 +4982,7 @@ export default function App() {
             </div>}
           </div>
           <div style={{display:"flex",alignItems:"center",gap:7}}>
-            <button onClick={()=>setSC(true)} style={{background:C.accent,border:"none",borderRadius:9,width:30,height:30,cursor:"pointer",fontSize:17,color:"white",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:`0 2px 9px ${C.aG}`}}>+</button>
+            <button onClick={()=>setSC(true)} style={{background:C.accent,border:"none",borderRadius:9,width:44,height:44,cursor:"pointer",fontSize:22,color:"white",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:`0 2px 9px ${C.aG}`}}>+</button>
           </div>
         </div>}
 
