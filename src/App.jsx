@@ -1690,7 +1690,7 @@ function CreateModal({onPost,onClose,onViewPost,tier,sharesUsed,lastPostTime,pri
           <div style={{display:"flex",justifyContent:"space-between",marginBottom:5}}><span style={{fontSize:11,color:C.muted}}>Daily shares</span><span style={{fontSize:11,color:t.ds===Infinity||sharesUsed<t.ds*0.8?C.green:C.accent,fontWeight:600}}>{t.ds===Infinity?"∞ Unlimited":`${sharesUsed} / ${t.ds}`}</span></div>
           {t.ds!==Infinity&&<div style={{height:3,background:C.border,borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",borderRadius:2,background:sharesUsed/t.ds>.8?C.accent:C.green,width:`${Math.min(100,(sharesUsed/t.ds)*100)}%`,transition:"width .3s"}}/></div>}
         </div>
-        {!burst.ok&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.orange}}>⏱ Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b></div>}
+        {!burst.ok&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.orange}}>⏱ Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b> · keeps the feed fresh for everyone</div>}
         {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. You can share again tomorrow.</div>}
         {/* Type selector */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:7,marginBottom:12}}>
@@ -1833,12 +1833,6 @@ function CreateModal({onPost,onClose,onViewPost,tier,sharesUsed,lastPostTime,pri
             <div onClick={()=>setNotifyNearby(n=>!n)} style={{width:44,height:26,borderRadius:13,background:notifyNearby?C.gold:C.border,cursor:"pointer",position:"relative",transition:"background .25s",flexShrink:0}}>
               <div style={{position:"absolute",top:3,left:notifyNearby?20:3,width:20,height:20,borderRadius:"50%",background:"white",transition:"left .25s",boxShadow:"0 1px 4px rgba(0,0,0,.3)"}}/>
             </div>
-          </div>
-        )}
-        {!burst.ok&&(
-          <div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"9px 13px",display:"flex",alignItems:"center",gap:9,marginBottom:10}}>
-            <span style={{fontSize:15}}>⏱</span>
-            <span style={{fontSize:12,color:C.orange}}>Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b> · keeps the feed fresh for everyone</span>
           </div>
         )}
         <Btn onClick={submit} disabled={!canSubmit} style={{width:"100%",padding:12}}>Share Now ◎</Btn>
