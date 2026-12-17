@@ -2294,10 +2294,10 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
           <div>
             {bio&&<p style={{fontSize:13,color:C.muted,lineHeight:1.6,marginBottom:8}}>{bio}</p>}
             <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-              {website&&<a href={website} target="_blank" rel="noopener noreferrer" style={{fontSize:12,color:C.blue,textDecoration:"none"}}>🌐 Website</a>}
-              {instagram&&<span style={{fontSize:12,color:"#e1306c"}}>📸 @{instagram}</span>}
-              {twitter&&<span style={{fontSize:12,color:C.text}}>✖ @{twitter}</span>}
-              {facebook&&<span style={{fontSize:12,color:"#1877F2"}}>🔷 Facebook</span>}
+              <SocialChip href={socialUrl("website",website)} label="🌐 Website" color={C.blue}/>
+              <SocialChip href={socialUrl("instagram",instagram)} label={`📸 @${String(instagram).replace(/^@/,"")}`} color="#e1306c"/>
+              <SocialChip href={socialUrl("twitter",twitter)} label={`✖ @${String(twitter).replace(/^@/,"")}`} color={C.text}/>
+              <SocialChip href={socialUrl("facebook",facebook)} label="🔷 Facebook" color="#1877F2"/>
             </div>
           </div>
         )}
@@ -2800,11 +2800,12 @@ function PublicProfileScreen({profileUser, onBack, myStatus, onOpenDM, posts, cu
           </div>
 
           {/* Social links */}
-          {(profileUser.website||profileUser.instagram||profileUser.twitter)&&(
+          {(profileUser.website||profileUser.instagram||profileUser.twitter||profileUser.facebook)&&(
             <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:12,paddingTop:10,borderTop:`1px solid ${C.border}`}}>
-              {profileUser.website&&<a href={profileUser.website} target="_blank" rel="noopener noreferrer" style={{fontSize:12,color:C.blue,textDecoration:"none",display:"flex",alignItems:"center",gap:4}}>🌐 Website</a>}
-              {profileUser.instagram&&<span style={{fontSize:12,color:"#e1306c"}}>📸 @{profileUser.instagram}</span>}
-              {profileUser.twitter&&<span style={{fontSize:12,color:C.text}}>✖ @{profileUser.twitter}</span>}
+              <SocialChip href={socialUrl("website",profileUser.website)} label="🌐 Website" color={C.blue}/>
+              <SocialChip href={socialUrl("instagram",profileUser.instagram)} label={`📸 @${String(profileUser.instagram).replace(/^@/,"")}`} color="#e1306c"/>
+              <SocialChip href={socialUrl("twitter",profileUser.twitter)} label={`✖ @${String(profileUser.twitter).replace(/^@/,"")}`} color={C.text}/>
+              <SocialChip href={socialUrl("facebook",profileUser.facebook)} label="🔷 Facebook" color="#1877F2"/>
             </div>
           )}
 
