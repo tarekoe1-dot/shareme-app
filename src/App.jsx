@@ -3790,7 +3790,7 @@ export default function App() {
   // Daily shares are derived from the user's own posts, so they survive
   // a refresh instead of resetting to zero.
   const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
-  const sharesUsed=user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0;
+  const _storedShares=(()=>{try{const r=JSON.parse(localStorage.getItem("shareme_post_count_"+(user?.id||""))||"{}");return r.day===_todayStart.toDateString()?r.count||0:0}catch{return 0}})(); const sharesUsed=Math.max(user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0,_storedShares);
   const worldUsed=!!(user?.id&&posts.some(p=>p.uid===user.id&&p.createdAt&&p.createdAt>Math.max(Date.now()-24*3600*1000,Date.parse('2026-12-13T21:29:00Z'))&&(p.reachKm||0)>=20000&&p.locZone!=="none"));
   const [unread,setUnread]=useState(0); // unread alerts badge
   const seenNotifIdsRef=useRef(new Set()); // alerts seen this visit, stay highlighted
@@ -3801,7 +3801,7 @@ export default function App() {
   const [showModeration,setShowModeration]=useState(false);
   const [openReportCount,setOpenReportCount]=useState(0);
   const [exportState,setExportState]=useState(null);
-  const lastPostTime=user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||null):null; // burst protection
+  const _storedLast=(()=>{try{return Number(localStorage.getItem("shareme_last_post_"+(user?.id||"")))||0}catch{return 0}})(); const lastPostTime=Math.max(user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||0):0,_storedLast)||null; // burst protection
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
   const [myStatus,setMyStatus]=useState(false);
@@ -4284,7 +4284,7 @@ export default function App() {
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
       }).select("id").single();
       if(error){ console.error("create post", error); const msg="Could not save your post: "+(error.message||"please try again."); setPostError(msg); return {ok:false,error:msg}; }
-      if(data?.id) dbId = data.id;
+      if(data?.id) dbId = data.id; try{localStorage.setItem("shareme_last_post_"+user.id,String(Date.now()));const _d=new Date();_d.setHours(0,0,0,0);const _r=JSON.parse(localStorage.getItem("shareme_post_count_"+user.id)||"{}");localStorage.setItem("shareme_post_count_"+user.id,JSON.stringify({day:_d.toDateString(),count:(_r.day===_d.toDateString()?(_r.count||0):0)+1}))}catch{}
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
     setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:storedCoords.lat,lng:storedCoords.lng,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: (!noLocation&&loc) ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
@@ -4942,7 +4942,7 @@ export default function App() {
     }
     return <><GS/><AuthScreen onAuth={u=>{setUser(u);setAuthed(true);setShowOnboarding(true);}}/><CookieNotice/></>;
   }
-  if(profile&&!profile.age_confirmed_at) return <><GS/><AgeConfirmationScreen onSignOut={handleSignOut} onConfirmed={d=>setProfile(pr=>({...pr,age_confirmed_at:d?.age_confirmed_at||new Date().toISOString(),terms_version:d?.terms_version||TERMS_VERSION}))}/><CookieNotice/></>;
+  if(profile&&!profile.age_confirmed_at&&!localStorage.getItem("shareme_age_confirmed_"+(user?.id||""))) return <><GS/><AgeConfirmationScreen onSignOut={handleSignOut} onConfirmed={d=>{try{localStorage.setItem("shareme_age_confirmed_"+(user?.id||""),"1")}catch{} setProfile(pr=>({...pr,age_confirmed_at:d?.age_confirmed_at||new Date().toISOString(),terms_version:d?.terms_version||TERMS_VERSION}))}}/><CookieNotice/></>;
   if(showOnboarding) return <><GS/><OnboardingScreen onDone={p=>{setBprefs(p);setShowOnboarding(false);}}/><CookieNotice/></>;
 
   // Determine if we're showing an active chat/group/channel thread
