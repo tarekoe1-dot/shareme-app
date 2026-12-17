@@ -285,7 +285,7 @@ function GS() {
       .leaflet-control-zoom{border:1px solid ${C.border}!important;border-radius:9px!important;overflow:hidden}
       .leaflet-control-zoom a{background:${C.card}!important;color:${C.text}!important;border-color:${C.border}!important;width:26px!important;height:26px!important;line-height:26px!important}
       .leaflet-control-zoom a:hover{background:${C.surface}!important}
-      .leaflet-control-attribution{background:rgba(8,8,14,.7)!important;color:${C.muted}!important;font-size:9px!important}
+      .leaflet-control-attribution{background:rgba(8,8,14,.7)!important;color:${C.muted}!important;font-size:8px!important;opacity:.55;padding:0 3px!important}
       .leaflet-control-attribution a{color:${C.muted}!important}
       .leaflet-popup-content-wrapper{background:${C.card}!important;border:1px solid ${C.border}!important;border-radius:12px!important;padding:0!important;box-shadow:0 8px 24px rgba(0,0,0,.6)!important}
       .leaflet-popup-content{margin:0!important}
@@ -1822,12 +1822,6 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
               );
             })}
           </div>
-          {/* Personal post 24h note */}
-          {!isPersonal({isAd:false})===false&&durH===24&&(
-            <div style={{fontSize:11,color:C.muted,marginTop:7,display:"flex",gap:6,alignItems:"center"}}>
-              <span>👻</span><span>This post will disappear after the duration you chose above.</span>
-            </div>
-          )}
         </div>
         {/* Notify nearby people: Help and Events only */}
         {locZone!=="none"&&(cat==="help"||cat==="events")&&(
