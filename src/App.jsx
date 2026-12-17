@@ -1956,11 +1956,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       </div>}
       <div ref={mapRef} style={{width:"100%",height:"100%"}}/>
       {isReady&&<button type="button" onClick={seeAllPins} style={{position:"absolute",top:12,right:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(10px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"8px 12px",cursor:"pointer",color:C.text,fontSize:12,fontWeight:700,fontFamily:"DM Sans,sans-serif"}}>🌍 See all pins</button>}
-      {isReady&&<div style={{position:"absolute",bottom:14,right:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(10px)",border:`1px solid ${t.color}55`,borderRadius:10,padding:"7px 12px",display:"flex",alignItems:"center",gap:7}}>
-        <span style={{fontSize:13,color:t.color}}>{t.icon}</span>
-        <span style={{fontSize:11,fontWeight:700,fontFamily:"Syne,sans-serif",color:t.color}}>All pins</span>
-      </div>}
-      {isReady&&<div style={{position:"absolute",bottom:14,left:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(8px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"9px 12px"}}>
+                  {isReady&&<div style={{position:"absolute",bottom:14,left:12,zIndex:500,background:"rgba(8,8,14,.93)",backdropFilter:"blur(8px)",border:`1px solid ${C.border}`,borderRadius:10,padding:"9px 12px"}}>
         {[[C.green,"You"],[C.accent,"Post"]].map(([col,l])=><div key={l} style={{display:"flex",alignItems:"center",gap:7,fontSize:11,color:C.muted,marginBottom:4}}><span style={{width:7,height:7,borderRadius:"50%",background:col,display:"inline-block",flexShrink:0}}/>{l}</div>)}
         <div style={{borderTop:`1px solid ${C.border}`,marginTop:3,paddingTop:5,fontSize:10,color:C.gold}}>📍 Exact pins when chosen</div>
       </div>}
