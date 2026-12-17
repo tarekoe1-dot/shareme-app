@@ -3802,6 +3802,7 @@ export default function App() {
   const [openReportCount,setOpenReportCount]=useState(0);
   const [exportState,setExportState]=useState(null);
   const _storedLast=(()=>{try{return Number(localStorage.getItem("shareme_last_post_"+(user?.id||"")))||0}catch{return 0}})(); const lastPostTime=Math.max(user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||0):0,_storedLast)||null; // burst protection
+  useEffect(()=>{ if(!user?.id) return; try{ if(lastPostTime) localStorage.setItem("shareme_last_post_"+user.id,String(Math.max(lastPostTime,Number(localStorage.getItem("shareme_last_post_"+user.id))||0))); const _r=JSON.parse(localStorage.getItem("shareme_post_count_"+user.id)||"{}"); const _c=_r.day===_todayStart.toDateString()?(_r.count||0):0; localStorage.setItem("shareme_post_count_"+user.id,JSON.stringify({day:_todayStart.toDateString(),count:Math.max(_c,sharesUsed)})); }catch{} },[user?.id,lastPostTime,sharesUsed]); // seed post limits
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
   const [myStatus,setMyStatus]=useState(false);
