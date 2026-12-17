@@ -3790,7 +3790,7 @@ export default function App() {
   // Daily shares are derived from the user's own posts, so they survive
   // a refresh instead of resetting to zero.
   const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
-  const _storedShares=(()=>{try{const r=JSON.parse(localStorage.getItem("shareme_post_count_"+(user?.id||""))||"{}");return r.day===_todayStart.toDateString()?r.count||0:0}catch{return 0}})(); const sharesUsed=Math.max(user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0,_storedShares);
+  const _storedShares=(()=>{try{const r=JSON.parse(localStorage.getItem("shareme_post_count_"+(user?.id||""))||"{}");return r.day===_todayStart.toDateString()?r.count||0:0}catch{return 0}})(); const [limitTick,setLimitTick]=useState(0); const sharesUsed=Math.max(user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0,_storedShares);
   const worldUsed=!!(user?.id&&posts.some(p=>p.uid===user.id&&p.createdAt&&p.createdAt>Math.max(Date.now()-24*3600*1000,Date.parse('2026-12-13T21:29:00Z'))&&(p.reachKm||0)>=20000&&p.locZone!=="none"));
   const [unread,setUnread]=useState(0); // unread alerts badge
   const seenNotifIdsRef=useRef(new Set()); // alerts seen this visit, stay highlighted
@@ -3801,7 +3801,7 @@ export default function App() {
   const [showModeration,setShowModeration]=useState(false);
   const [openReportCount,setOpenReportCount]=useState(0);
   const [exportState,setExportState]=useState(null);
-  const _storedLast=(()=>{try{return Number(localStorage.getItem("shareme_last_post_"+(user?.id||"")))||0}catch{return 0}})(); const lastPostTime=Math.max(user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||0):0,_storedLast)||null; // burst protection
+  const _storedLast=(()=>{try{return Number(localStorage.getItem("shareme_last_post_"+(user?.id||"")))||0}catch{return 0}})(); const lastPostTime=(limitTick,Math.max(user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||0):0,_storedLast))||null; // burst protection
   useEffect(()=>{ if(!user?.id) return; try{ if(lastPostTime) localStorage.setItem("shareme_last_post_"+user.id,String(Math.max(lastPostTime,Number(localStorage.getItem("shareme_last_post_"+user.id))||0))); const _r=JSON.parse(localStorage.getItem("shareme_post_count_"+user.id)||"{}"); const _c=_r.day===_todayStart.toDateString()?(_r.count||0):0; localStorage.setItem("shareme_post_count_"+user.id,JSON.stringify({day:_todayStart.toDateString(),count:Math.max(_c,sharesUsed)})); }catch{} },[user?.id,lastPostTime,sharesUsed]); // seed post limits
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
@@ -4377,7 +4377,7 @@ export default function App() {
   // ── Delete your own post ──────────────────────────────────────
   // The database only lets you delete your own posts, and deleting the
   // post row also removes its comments, likes and reports.
-  const deletePost=async(post)=>{
+  const deletePost=async(post)=>{ setLimitTick(t=>t+1);
     if(!supabase||!post?.id)return;
     const {error}=await supabase.from("posts").delete().eq("id",post.id);
     if(error){ console.error("delete post",error); setPostError("Could not delete your post: "+(error.message||"please try again.")); return; }
