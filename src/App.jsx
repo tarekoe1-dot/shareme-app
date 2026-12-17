@@ -2057,6 +2057,10 @@ function LegalScreen({doc,onBack}) {
   );
 }
 
+
+function socialUrl(kind,v){ if(!v) return null; const s=String(v).trim(); if(!s) return null; if(/^https?:\/\//i.test(s)) return s; const h=s.replace(/^@/,"").replace(/^\/+/, ""); if(kind==="instagram") return "https://instagram.com/"+h; if(kind==="twitter") return "https://x.com/"+h; if(kind==="facebook") return "https://facebook.com/"+h; return "https://"+h; }
+function SocialChip({href,label,color}){ if(!href) return null; return <a href={href} target="_blank" rel="noopener noreferrer" style={{display:"inline-flex",alignItems:"center",gap:4,padding:"6px 10px",borderRadius:999,border:`1px solid ${color}55`,background:`${color}18`,color:color,fontSize:12,fontWeight:700,textDecoration:"none"}}>{label} ↗</a>; }
+
 function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,privacySettings,onPrivacyUpdate,posts=[],history,onOpenPost,profile,onProfileSaved,isAdmin,openReportCount,onOpenModeration,onExportData,exportState,launchUntil,isLaunchOffer,onSignOut}) {
   // Real stats, computed from the user's own posts — matched by user id,
   // not by display name (names have spaces and capitals; ids do not lie).
