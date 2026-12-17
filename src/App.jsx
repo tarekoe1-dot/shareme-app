@@ -156,7 +156,7 @@ const distBand = km => {
   if (km <= 5)  return { label:"Within 5 km", color:C.green };
   if (km <= 15) return { label:"5–15 km", color:C.gold };
   if (km <= 50) return { label:"15–50 km", color:C.blue };
-  return               { label:"Out of range", color:C.muted };
+  return               { label:`${Math.round(km).toLocaleString()} km away`, color:C.muted };
 };
 const BAND_KM = { within_5:5, "5_15":15, "15_50":50 };
 
