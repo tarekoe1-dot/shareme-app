@@ -2270,10 +2270,10 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
             <Inp placeholder="@nickname" value={nickname} onChange={e=>setNickname(e.target.value)} disabled={nameChangesLeft<=0}/>
             <div style={{fontSize:11,color:C.muted,marginTop:-4}}>{nameChangesLeft>0?`Letters, numbers, dot or underscore, 3 to 30 characters. Spaces become underscores. Nickname can be changed ${nameChangesLeft} more ${nameChangesLeft===1?"time":"times"} (2 total).`:"Both nickname changes used."}</div>
             <Inp textarea rows={2} placeholder="Bio…" value={bio} onChange={e=>setBio(e.target.value)}/>
-            <Inp placeholder="🌐 Website, e.g. example.com" value={website} onChange={e=>setWebsite(e.target.value)}/>
-            <Inp placeholder="📸 Instagram username only, e.g. @yourname" value={instagram} onChange={e=>setInstagram(e.target.value)}/>
-            <Inp placeholder="✖ X username only, e.g. @yourname" value={twitter} onChange={e=>setTwitter(e.target.value)}/>
-            <Inp placeholder="🔷 Facebook username or profile link" value={facebook} onChange={e=>setFacebook(e.target.value)}/>
+            <label style={{fontSize:11,color:C.muted,fontWeight:700}}>🌐 Website</label><Inp placeholder="🌐 Website, e.g. example.com" value={website} onChange={e=>setWebsite(e.target.value)}/>
+            <label style={{fontSize:11,color:C.muted,fontWeight:700}}>📸 Instagram username only</label><Inp placeholder="📸 Instagram username only, e.g. @yourname" value={instagram} onChange={e=>setInstagram(e.target.value)}/>
+            <label style={{fontSize:11,color:C.muted,fontWeight:700}}>✖ X username only</label><Inp placeholder="✖ X username only, e.g. @yourname" value={twitter} onChange={e=>setTwitter(e.target.value)}/>
+            <label style={{fontSize:11,color:C.muted,fontWeight:700}}>🔷 Facebook username or profile link</label><Inp placeholder="🔷 Facebook username or profile link" value={facebook} onChange={e=>setFacebook(e.target.value)}/>
             {profileSaved&&<div style={{fontSize:11,color:C.green,marginTop:4}}>Saved ✓</div>}
             {profileError&&<div style={{fontSize:11,color:"#ff8fa0",marginTop:4}}>{profileError}</div>}
           </div>
