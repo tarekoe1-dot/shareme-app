@@ -1909,9 +1909,9 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       const lng=post.lng+off.dLng;
       const cat=gC(post.cat);
       const color=cat.color||C.accent;
-      const size=13;
+      const size=isExact?22:13;
       const el=document.createElement("div");
-      el.style.cssText=`width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid ${C.bg};opacity:.95;box-shadow:0 0 0 2px ${color}44,0 2px 6px rgba(0,0,0,.4);cursor:pointer;transition:transform .15s;`;
+      el.style.cssText=isExact?`width:${size}px;height:${size}px;font-size:20px;line-height:22px;text-align:center;cursor:pointer;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))`:`width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid ${C.bg};opacity:.95;box-shadow:0 0 0 2px ${color}44,0 2px 6px rgba(0,0,0,.4);cursor:pointer;transition:transform .15s;`; if(isExact) el.textContent="📍";
       el.addEventListener("mouseenter",()=>{el.style.transform="scale(1.4)";});
       el.addEventListener("mouseleave",()=>{el.style.transform="scale(1)";});
       const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4],autoPan:true}).setContent(`
@@ -1922,7 +1922,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
           <div style="margin-top:7px;font-size:10px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
           <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
         </div>`);
-      const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:[size/2,size/2]}),zIndexOffset:1100}).bindPopup(pop).addTo(map);
+      const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:isExact?[size/2,size]:[size/2,size/2]}),zIndexOffset:1100}).bindPopup(pop).addTo(map);
       m.on("popupopen",e=>{const b=e.popup.getElement()?.querySelector("[data-view-post]"); if(b) b.onclick=()=>{ if(onOpen) onOpen(post); };});
       markersRef.current.push(m);
     });
