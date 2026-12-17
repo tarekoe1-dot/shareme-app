@@ -1378,8 +1378,8 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers,onLoadMore,hasMore,loadingMore}) {
-  const [feedTab,setFeedTab]=useState("nearby"); // nearby | world
+function FeedScreen({focusPost,posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers,onLoadMore,hasMore,loadingMore}) {
+  const [feedTab,setFeedTab]=useState("nearby"); useEffect(()=>{ if(!focusPost) return; setFeedTab(focusPost.reachKm>=20000||focusPost.locZone==="none"?"world":"nearby"); setCat("all"); setSearch(""); setTimeout(()=>{ document.getElementById("post-"+focusPost.id)?.scrollIntoView({behavior:"smooth",block:"start"}); },350); },[focusPost]);
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
   const t=gT(tier);
@@ -1520,7 +1520,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
                 <button onClick={()=>setFeedTab("world")} style={{background:C.aS,border:`1px solid ${C.accent}`,borderRadius:11,padding:"10px 22px",cursor:"pointer",color:C.accent,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>Explore World Feed →</button>
               </div>
             )}
-            {nearbyFiltered.map(p=><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/>)}
+            {nearbyFiltered.map(p=><div key={p.id} id={"post-"+p.id}><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/></div>)}
             {hasMore&&<button onClick={onLoadMore} disabled={loadingMore} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{loadingMore?"Loading older posts…":"Load older posts"}</button>}
             {/* Expired posts leave the feed for everyone. The author
                 keeps them forever in their profile history, so they
@@ -1538,7 +1538,7 @@ function FeedScreen({posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:10,padding:"0 13px"}}>
             {worldFiltered.map(p=>(
-              <WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/>
+              <div key={p.id} id={"post-"+p.id}><WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/></div>
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
             {hasMore&&<button onClick={onLoadMore} disabled={loadingMore} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{loadingMore?"Loading older posts…":"Load older posts"}</button>}
@@ -1593,7 +1593,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
 }
 
 // ─── CREATE MODAL ─────────────────────────────────────────────
-function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldUsed}) {
+function CreateModal({onPost,onClose,onViewPost,tier,sharesUsed,lastPostTime,privacy,worldUsed}) {
   const t=gT(tier);
   // Burst protection, same as the feed banner: while the user is still
   // inside the wait window the Share button stays disabled and shows
@@ -1626,7 +1626,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
   const [showZonePicker,setShowZonePicker]=useState(false);
   const [notifyNearby,setNotifyNearby]=useState(false);
   const [reachIdx,setReachIdx]=useState(1); // default 5 km
-  const [phase,setPhase]=useState("form"); // form | posting | shared
+  const [phase,setPhase]=useState("form"); const [createdPost,setCreatedPost]=useState(null); // form | posting | shared
   const zone=gZ(locZone);
 
   // Duration
@@ -1664,8 +1664,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
     try{
       const result=await onPost({type,cat,content:text.trim(),link:type==="link"?(link.trim()||undefined):undefined,img:imgSrc||undefined,tags:tagArr,isAd:false,reach:0,views:0,dist:0,locZone,durH,notifyNearby:notifyNearby&&(cat==="help"||cat==="events"),reachKm:locZone==="none"?20000:REACH_STEPS[Math.min(reachIdx,worldUsed?REACH_STEPS.length-2:REACH_STEPS.length-1)].km,expiresAt:durH===Infinity?null:Date.now()+durH*3600000});
       if(result&&result.ok===false){ setPhase("form"); setLinkErr(result.error||"Your post could not be saved. Please try again."); return; }
-      setPhase("shared");
-      setTimeout(()=>onClose(),2600);
+      setCreatedPost(result?.post||{reachKm:locZone==="none"?20000:REACH_STEPS[Math.min(reachIdx,REACH_STEPS.length-1)].km,locZone}); setPhase("shared");
     }catch(err){ setPhase("form"); setLinkErr("Your post could not be saved: "+(err?.message||"please check your connection and try again.")); }
   };
 
@@ -1679,7 +1678,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
             <div style={{width:72,height:72,margin:"0 auto 16px",borderRadius:"50%",background:phase==="shared"?"rgba(61,220,132,.15)":"rgba(255,77,109,.12)",border:`2px solid ${phase==="shared"?C.green:C.accent}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:34}}>{phase==="shared"?"✓":"◎"}</div>
             <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:21,marginBottom:8}}>{phase==="shared"?"Post shared":"Posting..."}</div>
             <div style={{fontSize:13,color:C.muted,lineHeight:1.6,marginBottom:20}}>{phase==="shared"?"Your post was posted. It may take a few seconds to pass the safety check before everyone can see it.":"Sending your post and checking it is safe to share."}</div>
-            {phase==="shared"&&<Btn onClick={onClose} style={{width:"100%",padding:12}}>View my post</Btn>}
+            {phase==="shared"&&<Btn onClick={()=>{ if(onViewPost) onViewPost(createdPost); else onClose(); }} style={{width:"100%",padding:12}}>View my post</Btn>}
           </div>
         ) : (<>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
@@ -3748,7 +3747,7 @@ export default function App() {
   useEffect(()=>{const on=()=>setOnline(true),off=()=>setOnline(false);window.addEventListener("online",on);window.addEventListener("offline",off);return()=>{window.removeEventListener("online",on);window.removeEventListener("offline",off);};},[]);
   const [authReady,setAuthReady]=useState(false); // true once the stored session (if any) has been checked
   const [user,setUser]=useState(null);
-  const [tab,setTab]=useState("feed");
+  const [tab,setTab]=useState("feed"); const [focusPost,setFocusPost]=useState(null);
   const [tier,setTier]=useState("free");
   // Launch offer expiry for this account (profiles.launch_until), or null.
   const [launchUntil,setLaunchUntil]=useState(null);
@@ -4311,7 +4310,7 @@ export default function App() {
         } else { showToast("Your post is under review — we'll check it shortly."); }
       }catch(e){ console.error("moderate post",e); showToast("Your post is under review — we'll check it shortly."); }
     }
-    return {ok:true};
+    return {ok:true,post:{id:dbId,reachKm,locZone:p.locZone}};
   };
   // ── Step 4: the paid tier comes from profiles.tier, which only the
   // Stripe webhook changes after a confirmed payment. The app never
@@ -4996,7 +4995,7 @@ export default function App() {
           {/* Main screens */}
           {!showThread&&<>
             {postError&&<div onClick={()=>setPostError(null)} style={{margin:"12px 14px 0",background:"rgba(255,77,109,.12)",border:"1px solid rgba(255,77,109,.4)",borderRadius:11,padding:"11px 13px",fontSize:12,color:"#ff9aab",cursor:"pointer",lineHeight:1.5}}>⚠️ {postError} Tap to dismiss.</div>}
-            {tab==="feed"    &&<FeedScreen    posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor} onLoadMore={loadMorePosts} hasMore={postsHasMore} loadingMore={postsLoadingMore}/>}
+            {tab==="feed"    &&<FeedScreen    focusPost={focusPost} posts={posts} onOpen={openDetail} onLike={like} tier={tier} lastPostTime={lastPostTime} onViewProfile={viewProfile} loading={postsLoading} loadError={postsLoadError} onRetryLoad={loadPosts} userId={user?.id} onShare={sharePost} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} locationError={locationError} locIsLastKnown={locIsLastKnown} onRetryLocation={retryLocation} blockedIds={blockedIds} onShowViewers={setViewersFor} onLoadMore={loadMorePosts} hasMore={postsHasMore} loadingMore={postsLoadingMore}/>}
 
             {tab==="map"     &&<MapView       posts={posts} loc={loc} tier={tier} locationError={locationError} onRetryLocation={retryLocation} onOpen={openDetail}/>}
             {tab==="chat"    &&<ChatTab
@@ -5031,7 +5030,7 @@ export default function App() {
           })}
         </div>}
       </div>
-      {showCreate&&<CreateModal onPost={p=>newPost(p)} onClose={()=>setSC(false)} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings} worldUsed={worldUsed}/>}
+      {showCreate&&<CreateModal onPost={p=>newPost(p)} onClose={()=>setSC(false)} onViewPost={post=>{setSC(false);setActiveChat(null);setTab("feed");setFocusPost(post);}} tier={tier} sharesUsed={sharesUsed} lastPostTime={lastPostTime} privacy={privacySettings} worldUsed={worldUsed}/>}
       {showCreateGroup&&<CreateGroupModal onClose={()=>setShowCreateGroup(false)} onCreate={createGroup} tier={tier}/>}
       {showCreateChannel&&<CreateChannelModal onClose={()=>setShowCreateChannel(false)} onCreate={createChannel}/>}
       {detail&&<DetailModal p={detail} onClose={()=>setDetail(null)} onLike={like} onComment={comment} onViewProfile={viewProfile} isMine={detail.uid===user?.id} onDelete={deletePost} onDeleteComment={deleteComment} userId={user?.id} onShowLikers={post=>{if(post.uid===user?.id)setLikersFor(post);}} onLikeComment={likeComment} onShowViewers={setViewersFor}/>}
