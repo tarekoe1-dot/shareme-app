@@ -448,7 +448,7 @@ function AuthScreen({onAuth, initialMode, onBack}) {
         <div style={{textAlign:"center",marginBottom:30}}>
           <div style={{width:72,height:72,borderRadius:22,background:`linear-gradient(135deg,${C.accent},#c1121f)`,boxShadow:`0 10px 32px ${C.aG}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:32,margin:"0 auto 14px",animation:"fl 3s ease-in-out infinite"}}>◎</div>
           <div style={{fontFamily:"Syne,sans-serif",fontWeight:800,fontSize:32,letterSpacing:-1.5}}>share<span style={{color:C.accent}}>me</span></div>
-          <div style={{color:C.muted,fontSize:13,marginTop:6}}>share anything · discovered nearby</div>
+          <div style={{color:C.muted,fontSize:13,marginTop:6}}>You choose how far each post travels: 1 km, 5 km, 50 km, 500 km or World.</div>
         </div>
         {mode==="social"?(
           <>
@@ -1691,6 +1691,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
           <div style={{display:"flex",justifyContent:"space-between",marginBottom:5}}><span style={{fontSize:11,color:C.muted}}>Daily shares</span><span style={{fontSize:11,color:t.ds===Infinity||sharesUsed<t.ds*0.8?C.green:C.accent,fontWeight:600}}>{t.ds===Infinity?"∞ Unlimited":`${sharesUsed} / ${t.ds}`}</span></div>
           {t.ds!==Infinity&&<div style={{height:3,background:C.border,borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",borderRadius:2,background:sharesUsed/t.ds>.8?C.accent:C.green,width:`${Math.min(100,(sharesUsed/t.ds)*100)}%`,transition:"width .3s"}}/></div>}
         </div>
+        {!burst.ok&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.orange}}>⏱ Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b></div>}
         {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. You can share again tomorrow.</div>}
         {/* Type selector */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:7,marginBottom:12}}>
@@ -1787,6 +1788,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
           )}
         </div>
         {/* ── REACH SLIDER (free) ─────────────────────────────── */}
+        {locZone==="none"&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.orange,lineHeight:1.5}}>No location chosen, so this posts as World only. Choose a location anchor above to pick 1 km to 500 km reach.</div>}
         {locZone!=="none"&&(
           <div style={{marginBottom:14}}>
             <div style={{fontSize:11,color:C.muted,marginBottom:7,fontWeight:600}}>📡 HOW FAR SHOULD THIS POST TRAVEL?</div>
@@ -1823,7 +1825,7 @@ function CreateModal({onPost,onClose,tier,sharesUsed,lastPostTime,privacy,worldU
           {/* Personal post 24h note */}
           {!isPersonal({isAd:false})===false&&durH===24&&(
             <div style={{fontSize:11,color:C.muted,marginTop:7,display:"flex",gap:6,alignItems:"center"}}>
-              <span>👻</span><span>Personal posts disappear after 24h — keeping your feed fresh and clutter-free.</span>
+              <span>👻</span><span>This post will disappear after the duration you chose above.</span>
             </div>
           )}
         </div>
@@ -2150,7 +2152,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
   const saveProfile=async()=>{
     if(!supabase||!user?.id) return;
     setSavingProfile(true); setProfileError(null);
-    const newNick=nickname.trim().replace(/^@/,"");
+    const newNick=nickname.trim().replace(/^@/,"").replace(/\s+/g,"_");
     const oldNick=profile?.username||"";
     const nickChanged=newNick.toLowerCase()!==oldNick.toLowerCase();
     const updates={bio:bio||null,website:website||null,instagram:instagram||null,twitter:twitter||null,facebook:facebook||null};
@@ -2279,7 +2281,7 @@ function ProfileScreen({user,tier,onTab,sharesUsed,myStatus,onStatusToggle,priva
         {editing?(
           <div style={{display:"flex",flexDirection:"column",gap:9}}>
             <Inp placeholder="@nickname" value={nickname} onChange={e=>setNickname(e.target.value)} disabled={nameChangesLeft<=0}/>
-            <div style={{fontSize:11,color:C.muted,marginTop:-4}}>{nameChangesLeft>0?`Nickname can be changed ${nameChangesLeft} more ${nameChangesLeft===1?"time":"times"} (2 total).`:"Both nickname changes used."}</div>
+            <div style={{fontSize:11,color:C.muted,marginTop:-4}}>{nameChangesLeft>0?`Letters, numbers, dot or underscore, 3 to 30 characters. Spaces become underscores. Nickname can be changed ${nameChangesLeft} more ${nameChangesLeft===1?"time":"times"} (2 total).`:"Both nickname changes used."}</div>
             <Inp textarea rows={2} placeholder="Bio…" value={bio} onChange={e=>setBio(e.target.value)}/>
             <Inp placeholder="🌐 Website URL" value={website} onChange={e=>setWebsite(e.target.value)}/>
             <Inp placeholder="📸 Instagram handle" value={instagram} onChange={e=>setInstagram(e.target.value)}/>
