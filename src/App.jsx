@@ -218,7 +218,7 @@ const canPost = (lastPostTime, burstMins) => {
   if (!lastPostTime) return { ok:true, waitMins:0 };
   const elapsed = (Date.now() - lastPostTime) / 60000; // minutes
   if (elapsed >= burstMins) return { ok:true, waitMins:0 };
-  return { ok:false, waitMins:Math.ceil(burstMins - elapsed) };
+  const waitSecs=Math.ceil((burstMins-elapsed)*60); return { ok:false, waitMins:Math.ceil(waitSecs/60), waitSecs };
 };
 
 // Per-user feed cap: max posts from same user visible in one session
@@ -1361,11 +1361,9 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
         {post.link?<PostLink link={post.link}/>:<ContentLinks text={post.content}/>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
-        <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
-        <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         {userId&&post.uid===userId
           ?<button onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(post);}} title="See who viewed your post" style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:11,fontWeight:600,padding:0,fontFamily:"DM Sans,sans-serif"}}>👁 {post.views} ›</button>
-           :null}
+           :null} <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button> <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
@@ -1492,7 +1490,7 @@ function FeedScreen({focusPost,posts,onOpen,onLike,tier,lastPostTime,onViewProfi
       {!burst.ok&&(
         <div style={{margin:"0 13px 10px",background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:10,padding:"9px 13px",display:"flex",alignItems:"center",gap:9}}>
           <span style={{fontSize:15}}>⏱</span>
-          <span style={{fontSize:12,color:C.orange}}>Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b> · keeps the feed fresh for everyone</span>
+          <span style={{fontSize:12,color:C.orange}}>Next share available in <b>{burst.waitSecs&&burst.waitSecs<=60?Math.floor(burst.waitSecs/60)+":"+String(burst.waitSecs%60).padStart(2,"0"):burst.waitMins+" mins"}</b> · keeps the feed fresh for everyone</span>
         </div>
       )}
 
@@ -1576,11 +1574,9 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
         {post.link?<PostLink link={post.link}/>:<ContentLinks text={post.content}/>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
-        <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
-        <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         {userId&&post.uid===userId
           ?<button onClick={e=>{e.stopPropagation();onShowViewers&&onShowViewers(post);}} title="See who viewed your post" style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:11,fontWeight:600,padding:0,fontFamily:"DM Sans,sans-serif"}}>👁 {post.views?.toLocaleString()} ›</button>
-           :null}
+           :null} <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button> <span style={{color:C.muted,fontSize:12}}>💬 {post.comments?.length||0}</span>
         <button onClick={e=>{e.stopPropagation();onShare&&onShare(post);}} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>↗ Share</button>
         {(()=>{
           const exp=post.expiresAt?fmtExpiry(post.expiresAt):null;
@@ -1691,7 +1687,7 @@ function CreateModal({onPost,onClose,onViewPost,tier,sharesUsed,lastPostTime,pri
           <div style={{display:"flex",justifyContent:"space-between",marginBottom:5}}><span style={{fontSize:11,color:C.muted}}>Daily shares</span><span style={{fontSize:11,color:t.ds===Infinity||sharesUsed<t.ds*0.8?C.green:C.accent,fontWeight:600}}>{t.ds===Infinity?"∞ Unlimited":`${sharesUsed} / ${t.ds}`}</span></div>
           {t.ds!==Infinity&&<div style={{height:3,background:C.border,borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",borderRadius:2,background:sharesUsed/t.ds>.8?C.accent:C.green,width:`${Math.min(100,(sharesUsed/t.ds)*100)}%`,transition:"width .3s"}}/></div>}
         </div>
-        {!burst.ok&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.orange}}>⏱ Next share available in <b>{burst.waitMins} min{burst.waitMins!==1?"s":""}</b> · keeps the feed fresh for everyone</div>}
+        {!burst.ok&&<div style={{background:"rgba(255,140,66,.08)",border:"1px solid rgba(255,140,66,.25)",borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.orange}}>⏱ Next share available in <b>{burst.waitSecs&&burst.waitSecs<=60?Math.floor(burst.waitSecs/60)+":"+String(burst.waitSecs%60).padStart(2,"0"):burst.waitMins+" mins"}</b> · keeps the feed fresh for everyone</div>}
         {limitReached&&<div style={{background:`${C.accent}15`,border:`1px solid ${C.accent}44`,borderRadius:9,padding:"10px 13px",marginBottom:12,fontSize:12,color:C.accent}}>⚠️ Daily limit reached. You can share again tomorrow.</div>}
         {/* Type selector */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:7,marginBottom:12}}>
@@ -1711,7 +1707,7 @@ function CreateModal({onPost,onClose,onViewPost,tier,sharesUsed,lastPostTime,pri
             {imgSrc?(
               <div style={{position:"relative",borderRadius:11,overflow:"hidden",marginBottom:8}}>
                 <img src={imgSrc} alt="preview" style={{width:"100%",display:"block",maxHeight:200,objectFit:"cover"}}/>
-                <button onClick={()=>setImgSrc(null)} style={{position:"absolute",top:8,right:8,background:"rgba(0,0,0,.6)",border:"none",borderRadius:"50%",width:26,height:26,cursor:"pointer",color:"white",fontSize:14}}>×</button>
+                <button onClick={()=>{setImgSrc(null);setLinkErr("");}} style={{position:"absolute",top:8,right:8,background:"rgba(0,0,0,.6)",border:"none",borderRadius:"50%",width:26,height:26,cursor:"pointer",color:"white",fontSize:14}}>×</button>
               </div>
             ):(
               <button onClick={()=>fileRef.current?.click()} style={{width:"100%",padding:"18px 0",borderRadius:11,border:`2px dashed ${C.border}`,background:C.surface,cursor:"pointer",color:C.muted,fontSize:13,display:"flex",flexDirection:"column",alignItems:"center",gap:6}}>
@@ -3791,7 +3787,7 @@ export default function App() {
   // Daily shares are derived from the user's own posts, so they survive
   // a refresh instead of resetting to zero.
   const _todayStart=new Date(); _todayStart.setHours(0,0,0,0);
-  const _storedShares=(()=>{try{const r=JSON.parse(localStorage.getItem("shareme_post_count_"+(user?.id||""))||"{}");return r.day===_todayStart.toDateString()?r.count||0:0}catch{return 0}})(); const [limitTick,setLimitTick]=useState(0); const sharesUsed=Math.max(user?.id?posts.filter(p=>p.uid===user.id&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0,_storedShares);
+  const _storedShares=(()=>{try{const r=JSON.parse(localStorage.getItem("shareme_post_count_"+(user?.id||""))||"{}");return r.day===_todayStart.toDateString()?r.count||0:0}catch{return 0}})(); const [limitTick,setLimitTick]=useState(0); useEffect(()=>{const i=setInterval(()=>setLimitTick(x=>x+1),1000);return ()=>clearInterval(i)},[]); const sharesUsed=Math.max(user?.id?posts.filter(p=>p.uid===user.id&&p.mod==="approved"&&p.createdAt&&p.createdAt>=_todayStart.getTime()).length:0,_storedShares);
   const worldUsed=!!(user?.id&&posts.some(p=>p.uid===user.id&&p.createdAt&&p.createdAt>Math.max(Date.now()-24*3600*1000,Date.parse('2026-12-13T21:29:00Z'))&&(p.reachKm||0)>=20000&&p.locZone!=="none"));
   const [unread,setUnread]=useState(0); // unread alerts badge
   const seenNotifIdsRef=useRef(new Set()); // alerts seen this visit, stay highlighted
@@ -3802,7 +3798,7 @@ export default function App() {
   const [showModeration,setShowModeration]=useState(false);
   const [openReportCount,setOpenReportCount]=useState(0);
   const [exportState,setExportState]=useState(null);
-  const _storedLast=(()=>{try{return Number(localStorage.getItem("shareme_last_post_"+(user?.id||"")))||0}catch{return 0}})(); const lastPostTime=(limitTick,Math.max(user?.id?(posts.filter(p=>p.uid===user.id&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||0):0,_storedLast))||null; // burst protection
+  const _storedLast=(()=>{try{return Number(localStorage.getItem("shareme_last_post_"+(user?.id||"")))||0}catch{return 0}})(); const lastPostTime=(limitTick,Math.max(user?.id?(posts.filter(p=>p.uid===user.id&&p.mod==="approved"&&p.createdAt).reduce((m,p)=>Math.max(m,p.createdAt),0)||0):0,_storedLast))||null; // burst protection
   useEffect(()=>{ if(!user?.id) return; try{ if(lastPostTime) localStorage.setItem("shareme_last_post_"+user.id,String(Math.max(lastPostTime,Number(localStorage.getItem("shareme_last_post_"+user.id))||0))); const _r=JSON.parse(localStorage.getItem("shareme_post_count_"+user.id)||"{}"); const _c=_r.day===_todayStart.toDateString()?(_r.count||0):0; localStorage.setItem("shareme_post_count_"+user.id,JSON.stringify({day:_todayStart.toDateString(),count:Math.max(_c,sharesUsed)})); }catch{} },[user?.id,lastPostTime,sharesUsed]); // seed post limits
   const [viewingProfile,setViewingProfile]=useState(null); // public profile overlay
   // Messaging + groups state
@@ -4286,7 +4282,7 @@ export default function App() {
         expires_at: p.expiresAt ? new Date(p.expiresAt).toISOString() : null,
       }).select("id").single();
       if(error){ console.error("create post", error); const msg="Could not save your post: "+(error.message||"please try again."); setPostError(msg); return {ok:false,error:msg}; }
-      if(data?.id) dbId = data.id; try{localStorage.setItem("shareme_last_post_"+user.id,String(Date.now()));const _d=new Date();_d.setHours(0,0,0,0);const _r=JSON.parse(localStorage.getItem("shareme_post_count_"+user.id)||"{}");localStorage.setItem("shareme_post_count_"+user.id,JSON.stringify({day:_d.toDateString(),count:(_r.day===_d.toDateString()?(_r.count||0):0)+1}))}catch{}
+      if(data?.id) dbId = data.id; 
     }
     const savedInDb = !!(supabase && user?.id && typeof dbId === "string");
     setPosts(ps=>[{id:dbId,uid:user.id,user:uname,av:user.name.slice(0,2).toUpperCase(),avatar:profile?.avatar_url||null,lat:storedCoords.lat,lng:storedCoords.lng,dist:pinDistKm(dbId),time:"just now",createdAt:Date.now(),likes:0,reach:0,views:0,comments:[],img:imageUrl,...p,img:imageUrl,dist: (!noLocation&&loc) ? 0 : null,reachKm,weatherTemp:weather?.temp??null,weatherCode:weather?.code??null,weatherIsDay:weather?.isDay??null,isDemo:false,mod:savedInDb?"pending":"approved"},...ps]);
@@ -4296,7 +4292,7 @@ export default function App() {
       try{
         const {data:mod} = await supabase.functions.invoke("moderate-post",{body:{post_id:dbId}});
         const decision=mod?.decision;
-        if(decision==="approved"){ setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby&&!noLocation) notifyNearbyUsers({postId:dbId}); }
+        if(decision==="approved"){ try{localStorage.setItem("shareme_last_post_"+user.id,String(Date.now()));const _d=new Date();_d.setHours(0,0,0,0);const _r=JSON.parse(localStorage.getItem("shareme_post_count_"+user.id)||"{}");localStorage.setItem("shareme_post_count_"+user.id,JSON.stringify({day:_d.toDateString(),count:(_r.day===_d.toDateString()?(_r.count||0):0)+1}))}catch{} setPosts(ps=>ps.map(x=>x.id===dbId?{...x,mod:"approved"}:x)); showToast("Your post is live ✓"); if(p.notifyNearby&&!noLocation) notifyNearbyUsers({postId:dbId}); }
         else if(decision==="rejected"){
           setPosts(ps=>ps.filter(x=>x.id!==dbId));
           await supabase.from("posts").delete().eq("id",dbId);
