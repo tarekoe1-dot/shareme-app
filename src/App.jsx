@@ -766,7 +766,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
         <div style={{padding:"0 18px 12px"}}>
           <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{p.content}</p>
           {p.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"3px 9px",fontSize:12,color:C.accent,fontWeight:700,marginRight:4,marginBottom:4}}>#{t}</span>)}
-          {p.link&&<PostLink link={p.link}/>}
+          {p.link?<PostLink link={p.link}/>:<ContentLinks text={p.content}/>}
           {/* Stats + expiry */}
           <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0",borderTop:`1px solid ${C.border}`,flexWrap:"wrap",alignItems:"center"}}>
             {isMine
@@ -1270,6 +1270,7 @@ function PostLink({link}){
   </>);
 }
 
+function ContentLinks({text}){ const urls=String(text||"").match(/https?:\/\/[^\s]+/g)||[]; return <>{urls.map((u,i)=><PostLink key={i} link={u.replace(/[),.]$/,"")}/>)}</>; }
 // ─── WEATHER BADGE ────────────────────────────────────────────
 // Weather where the post was made (12 Dec 2026): a tiny icon and
 // temperature next to the distance. New posts save a snapshot at
@@ -1357,7 +1358,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
       <div style={{padding:"0 13px 10px"}}>
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
         {post.tags?.length>0&&<div style={{marginTop:6}}>{post.tags.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"3px 9px",fontSize:12,color:C.accent,fontWeight:700,marginRight:4,marginBottom:4}}>#{t}</span>)}</div>}
-        {post.link&&<PostLink link={post.link}/>}
+        {post.link?<PostLink link={post.link}/>:<ContentLinks text={post.content}/>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
@@ -1572,7 +1573,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
       <div style={{padding:"0 13px 10px"}}>
         <p style={{fontSize:14,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{post.content}</p>
         {post.tags?.length>0&&<div style={{marginTop:6}}>{post.tags.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"3px 9px",fontSize:12,color:C.accent,fontWeight:700,marginRight:4,marginBottom:4}}>#{t}</span>)}</div>}
-        {post.link&&<PostLink link={post.link}/>}
+        {post.link?<PostLink link={post.link}/>:<ContentLinks text={post.content}/>}
       </div>
       <div style={{padding:"7px 13px 11px",borderTop:`1px solid ${C.border}`,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <button onClick={handleLike} style={{background:"none",border:"none",cursor:"pointer",color:liked?C.accent:C.muted,fontSize:12,display:"flex",alignItems:"center",gap:4,fontFamily:"DM Sans,sans-serif"}}>{liked?"❤️":"🤍"} <span onClick={e=>{e.stopPropagation();onShowLikers&&onShowLikers(post);}} style={{fontWeight:600}}>{post.likes}</span></button>
@@ -2447,7 +2448,7 @@ function PublicPostPreview({state, post, onSignIn}) {
             <div style={{padding:"0 16px 14px"}}>
               <p style={{fontSize:15,lineHeight:1.65,marginBottom:8}}>{post.content}</p>
               {post.tags?.map(t=><span key={t} style={{display:"inline-block",background:"rgba(255,255,255,.05)",border:`1px solid ${C.border}`,borderRadius:5,padding:"3px 9px",fontSize:12,color:C.accent,fontWeight:700,marginRight:4,marginBottom:4}}>#{t}</span>)}
-              {post.link&&<PostLink link={post.link}/>}
+              {post.link?<PostLink link={post.link}/>:<ContentLinks text={post.content}/>}
               <div style={{display:"flex",gap:16,marginTop:12,padding:"10px 0 2px",borderTop:`1px solid ${C.border}`}}>
                 <span style={{fontSize:12,color:C.muted}}>👁 {post.views||0}</span>
                 <span style={{fontSize:12,color:C.muted}}>❤️ {post.likes||0}</span>
