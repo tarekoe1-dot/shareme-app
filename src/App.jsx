@@ -4534,7 +4534,7 @@ export default function App() {
         supabase.from("posts").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("comments").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("post_likes").select("*").eq("user_id",user.id),
-        supabase.from("messages").select("*").or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`).order("created_at",{ascending:false}),
+        supabase.from("messages").select("*").gte("created_at",new Date(Date.now()-30*864e5).toISOString()).or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`).order("created_at",{ascending:false}),
         supabase.from("notifications").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
         supabase.from("reports").select("*").eq("reporter_id",user.id).order("created_at",{ascending:false}),
         supabase.from("stripe_subscriptions").select("*").eq("user_id",user.id).order("created_at",{ascending:false}),
@@ -4552,7 +4552,7 @@ export default function App() {
   // DM handlers — messages live in the public.messages table now.
   const loadMessagesFor=async(otherId)=>{
     if(!supabase||!user?.id) return [];
-    const {data,error}=await supabase.from("messages").select("id,sender_id,receiver_id,content,created_at")
+    const {data,error}=await supabase.from("messages").select("id,sender_id,receiver_id,content,created_at").gte("created_at",new Date(Date.now()-30*864e5).toISOString())
       .or(`and(sender_id.eq.${user.id},receiver_id.eq.${otherId}),and(sender_id.eq.${otherId},receiver_id.eq.${user.id})`)
       .order("created_at",{ascending:true}).limit(200);
     if(error){ console.error("load messages",error); return []; }
@@ -4560,7 +4560,7 @@ export default function App() {
   };
   const loadConvos=async()=>{
     if(!supabase||!user?.id) return;
-    const {data,error}=await supabase.from("messages").select("id,sender_id,receiver_id,content,created_at")
+    const {data,error}=await supabase.from("messages").select("id,sender_id,receiver_id,content,created_at").gte("created_at",new Date(Date.now()-30*864e5).toISOString())
       .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`).order("created_at",{ascending:false}).limit(200);
     if(error){ console.error("load convos",error); return; }
     const byOther={};
@@ -4660,7 +4660,7 @@ export default function App() {
   // created group was never visible to anyone else.
   const loadGroupMessagesFor=async gid=>{
     if(!supabase) return [];
-    const {data,error}=await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").eq("group_id",gid).order("created_at",{ascending:false}).limit(200);
+    const {data,error}=await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").gte("created_at",new Date(Date.now()-14*864e5).toISOString()).eq("group_id",gid).order("created_at",{ascending:false}).limit(200);
     if(error||!data) { if(error) console.error("load group messages",error); return []; }
     const uids=[...new Set(data.map(m=>m.user_id))];
     const {data:profs}=uids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",uids):{data:[]};
@@ -4677,7 +4677,7 @@ export default function App() {
     if(error){ console.error("load groups",error); return; }
     const ids=(rows||[]).map(r=>r.id);
     const {data:members}=ids.length?await supabase.from("group_members").select("group_id,user_id").in("group_id",ids):{data:[]};
-    const {data:msgs}=ids.length?await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").in("group_id",ids).order("created_at",{ascending:false}).limit(500):{data:[]};
+    const {data:msgs}=ids.length?await supabase.from("group_messages").select("id,group_id,user_id,content,created_at").gte("created_at",new Date(Date.now()-14*864e5).toISOString()).in("group_id",ids).order("created_at",{ascending:false}).limit(500):{data:[]};
     const memberIds=[...new Set((members||[]).map(m=>m.user_id))];
     const {data:memberProfiles}=memberIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",memberIds):{data:[]};
     const memberById=Object.fromEntries((memberProfiles||[]).map(u=>[u.id,u]));
@@ -4775,7 +4775,7 @@ export default function App() {
   // is no tier-based member cap and no Infinity value to send.
   const loadChannelMessagesFor=async cid=>{
     if(!supabase) return [];
-    const {data,error}=await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").eq("channel_id",cid).order("created_at",{ascending:false}).limit(200);
+    const {data,error}=await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").gte("created_at",new Date(Date.now()-14*864e5).toISOString()).eq("channel_id",cid).order("created_at",{ascending:false}).limit(200);
     if(error||!data) { if(error) console.error("load channel messages",error); return []; }
     const uids=[...new Set(data.map(m=>m.user_id))];
     const {data:profs}=uids.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",uids):{data:[]};
@@ -4792,7 +4792,7 @@ export default function App() {
     if(error){ console.error("load channels",error); return; }
     const ids=(rows||[]).map(r=>r.id);
     const {data:followers}=ids.length?await supabase.from("channel_followers").select("channel_id,user_id").in("channel_id",ids):{data:[]};
-    const {data:msgs}=ids.length?await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").in("channel_id",ids).order("created_at",{ascending:false}).limit(500):{data:[]};
+    const {data:msgs}=ids.length?await supabase.from("channel_messages").select("id,channel_id,user_id,content,created_at").gte("created_at",new Date(Date.now()-14*864e5).toISOString()).in("channel_id",ids).order("created_at",{ascending:false}).limit(500):{data:[]};
     const ownerIds=[...new Set((rows||[]).map(r=>r.owner_id))];
     const {data:owners}=ownerIds.length?await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",ownerIds):{data:[]};
     const ownersById=Object.fromEntries((owners||[]).map(o=>[o.id,o]));
