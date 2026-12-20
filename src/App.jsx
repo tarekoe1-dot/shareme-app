@@ -3386,7 +3386,7 @@ function ChatScreen({convo,onBack,onSend,myStatus,tier,onViewProfile}) {
   // canSend follows the same live state as the DM list: the other person
   // must have Free to Chat on, the distance must be known, and they must
   // be within the viewer's tier radius. A stored active flag is never used.
-  const canSend=!isHistory&&myStatus&&dmIsActive(convo.with,gT(tier).r);
+  const canSend=!isHistory&&myStatus&&(convo.msgs?.length>0||dmIsActive(convo.with,gT(tier).r));
 
   const send=()=>{
     if(!txt.trim()||!canSend)return;
