@@ -1377,7 +1377,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
 }
 
 // ─── FEED SCREEN ──────────────────────────────────────────────
-function FeedScreen({focusPost,posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers,onLoadMore,hasMore,loadingMore}) {
+function FeedScreen({focusPost,posts,onOpen,onLike,tier,lastPostTime,onViewProfile,loading,loadError,onRetryLoad,userId,onShare,onShowLikers,locationError,locIsLastKnown,onRetryLocation,blockedIds,onShowViewers,onLoadMore,hasMore,loadingMore}) { useEffect(()=>{const f=()=>{if(hasMore&&!loadingMore&&window.innerHeight+window.scrollY>document.body.scrollHeight-800)onLoadMore()};window.addEventListener("scroll",f);f();return ()=>window.removeEventListener("scroll",f)},[hasMore,loadingMore,posts.length]);
   const [feedTab,setFeedTab]=useState("nearby"); useEffect(()=>{ if(!focusPost) return; setFeedTab(focusPost.reachKm>=20000||focusPost.locZone==="none"?"world":"nearby"); setCat("all"); setSearch(""); setTimeout(()=>{ document.getElementById("post-"+focusPost.id)?.scrollIntoView({behavior:"smooth",block:"start"}); },350); },[focusPost]);
   const [cat,setCat]=useState("all");
   const [search,setSearch]=useState("");
@@ -1520,7 +1520,7 @@ function FeedScreen({focusPost,posts,onOpen,onLike,tier,lastPostTime,onViewProfi
               </div>
             )}
             {nearbyFiltered.map(p=><div key={p.id} id={"post-"+p.id}><PostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} tier={tier} onViewProfile={onViewProfile} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/></div>)}
-            {hasMore&&<button onClick={onLoadMore} disabled={loadingMore} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{loadingMore?"Loading older posts…":"Load older posts"}</button>}
+            {loadingMore&&<div style={{textAlign:"center",color:C.muted,fontSize:12,padding:8}}>Loading older posts…</div>}
             {/* Expired posts leave the feed for everyone. The author
                 keeps them forever in their profile history, so they
                 are not shown dimmed and unclickable here any more. */}
@@ -1540,7 +1540,7 @@ function FeedScreen({focusPost,posts,onOpen,onLike,tier,lastPostTime,onViewProfi
               <div key={p.id} id={"post-"+p.id}><WorldPostCard key={p.id} post={p} onOpen={onOpen} onLike={onLike} onShare={onShare} onShowLikers={onShowLikers} userId={userId} onShowViewers={onShowViewers}/></div>
             ))}
             {worldFiltered.length===0&&<div style={{textAlign:"center",padding:"40px 20px",color:C.muted}}><div style={{fontSize:32,marginBottom:10}}>🔍</div>No world posts match this filter</div>}
-            {hasMore&&<button onClick={onLoadMore} disabled={loadingMore} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:11,padding:"11px 0",cursor:"pointer",color:C.text,fontFamily:"Syne,sans-serif",fontWeight:700,fontSize:13}}>{loadingMore?"Loading older posts…":"Load older posts"}</button>}
+            {loadingMore&&<div style={{textAlign:"center",color:C.muted,fontSize:12,padding:8}}>Loading older posts…</div>}
           </div>
         </>
       )}
