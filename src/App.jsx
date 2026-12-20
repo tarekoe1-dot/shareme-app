@@ -755,7 +755,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
             </div>
             <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2,flexWrap:"wrap"}}><span style={{color:C.muted,fontSize:11}}>{p.time}</span><CatBadge id={p.cat}/></div>
           </div>
-          <span onClick={e=>{e.stopPropagation();if(p.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map",{detail:{lat:p.lat,lng:p.lng,exact:p.locZone==="exact"}}))}} style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,cursor:p.lat!=null?"pointer":"default"}}>📍 {p.dist!=null?distBand(p.dist).label:(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
+          <span onClick={e=>{e.stopPropagation();if(p.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map",{detail:{lat:p.lat,lng:p.lng,exact:p.locZone==="exact"}}))}} style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,cursor:p.lat!=null?"pointer":"default"}}>📍 {p.dist!=null?"Post "+distBand(p.dist).label.toLowerCase():(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
           <WeatherBadge post={p}/>
         </div>
 
@@ -1351,7 +1351,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
-        <span onClick={e=>{e.stopPropagation();if(post.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map",{detail:{lat:post.lat,lng:post.lng,exact:post.locZone==="exact"}}))}} style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?distBand(post.dist).label:(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
+        <span onClick={e=>{e.stopPropagation();if(post.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map",{detail:{lat:post.lat,lng:post.lng,exact:post.locZone==="exact"}}))}} style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?"Post "+distBand(post.dist).label.toLowerCase():(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1564,7 +1564,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
           <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
-        <span onClick={e=>{e.stopPropagation();if(post.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map",{detail:{lat:post.lat,lng:post.lng,exact:post.locZone==="exact"}}))}} style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",cursor:post.lat!=null?"pointer":"default"}}>📍 {post.dist!=null?distBand(post.dist).label:post.locZone==="none"?"No location":"Unknown"}</span>
+        <span onClick={e=>{e.stopPropagation();if(post.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map",{detail:{lat:post.lat,lng:post.lng,exact:post.locZone==="exact"}}))}} style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",cursor:post.lat!=null?"pointer":"default"}}>📍 {post.dist!=null?"Post "+distBand(post.dist).label.toLowerCase():post.locZone==="none"?"No location":"Unknown"}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1907,7 +1907,7 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       const pop=L.popup({closeButton:true,maxWidth:300,minWidth:260,offset:[0,-4],autoPan:true}).setContent(`
         <div style="padding:16px 18px;font-family:'DM Sans',sans-serif">
           <div style="font-weight:700;font-size:15px;color:${C.text};margin-bottom:6px">@${escH(post.user)}</div>
-          <div style="color:${C.muted};font-size:11px;margin-bottom:12px">${post.dist!=null?distBand(post.dist).label:(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
+          <div style="color:${C.muted};font-size:11px;margin-bottom:12px">${post.dist!=null?"Post "+distBand(post.dist).label.toLowerCase():(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
           <div style="font-size:14px;color:${C.text};line-height:1.65;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
           <div style="margin-top:12px;font-size:11px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
           <button data-view-post style="margin-top:14px;width:100%;padding:11px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
