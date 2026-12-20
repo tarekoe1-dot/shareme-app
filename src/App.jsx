@@ -3412,7 +3412,7 @@ function ChatScreen({convo,onBack,onSend,myStatus,tier,onViewProfile}) {
             {isHistory?"📖 Read-only history":inGrace?"⏳ Grace period active":canSend?(()=>{const b=distBand(person.dist);return `● ${b.label}`;})():"Out of range"}
           </div>
         </button>
-        {person.id&&<ReportButton targetType="user" targetId={person.id} label="⚑"/>}{!isHistory&&(()=>{const b=distBand(person.dist);return(
+        {person.id&&<ReportButton targetType="user" targetId={person.id} label="⚑"/>}{!isHistory&&person.dist!=null&&(()=>{const b=distBand(person.dist);return(
           <div style={{background:`${b.color}18`,border:`1px solid ${b.color}33`,borderRadius:8,padding:"5px 10px",textAlign:"center",flexShrink:0}}>
             <div style={{fontSize:10,color:b.color,fontWeight:700,whiteSpace:"nowrap"}}>{b.label}</div>
           </div>
@@ -4566,7 +4566,7 @@ export default function App() {
     if(!otherIds.length){ setConvos([]); return; }
     const {data:profs}=await supabase.from("profiles").select("id,username,display_name,bio,free_to_chat,avatar_url").in("id",otherIds);
     let nearbyById=nearbyBandCacheRef.current.byId;
-    if(privacySettings.nearbyVisible&&Date.now()-nearbyBandCacheRef.current.at>5*60*1000){
+    if(privacySettings.nearbyVisible&&Date.now()-nearbyBandCacheRef.current.at>30000){
       const {data:nearby,error:nearbyError}=await supabase.rpc("nearby_people");
       if(!nearbyError){ nearbyById=Object.fromEntries((nearby||[]).map(r=>[r.id,r])); nearbyBandCacheRef.current={at:Date.now(),byId:nearbyById}; }
     }
@@ -4582,7 +4582,7 @@ export default function App() {
       // Unknown distance is null, never 0: a missing location on either
       // side used to default to 0 km, which read as in range.
       let dist=null;
-      if(nearbyById[oid]?.band) dist=BAND_KM[nearbyById[oid].band]??null;
+      if(nearbyById[oid]?.band) dist=BAND_KM[nearbyById[oid].band]??null; else {const np=nearby.find(n=>n.id===oid); if(np) dist=np.dist;}
       const lr=readByOther[oid];
       const unreadCount=byOther[oid].filter(m=>m.sender_id!==user.id&&(lr===undefined||new Date(m.created_at).getTime()>lr)).length;
       const withPerson={id:oid,user:name,av:name.slice(0,2).toUpperCase(),avatar:pr?.avatar_url||null,bio:pr?.bio||"",status:!!pr?.free_to_chat,online:!!nearbyById[oid]?.is_active,lastSeen:null,dist};
