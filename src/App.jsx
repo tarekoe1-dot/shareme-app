@@ -755,7 +755,7 @@ function DetailModal({p,onClose,onLike,onComment,onViewProfile,isMine,onDelete,o
             </div>
             <div style={{display:"flex",gap:6,alignItems:"center",marginTop:2,flexWrap:"wrap"}}><span style={{color:C.muted,fontSize:11}}>{p.time}</span><CatBadge id={p.cat}/></div>
           </div>
-          <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>📍 {p.dist!=null?distBand(p.dist).label:(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
+          <span onClick={e=>{e.stopPropagation();if(p.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map"))}} style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,cursor:p.lat!=null?"pointer":"default"}}>📍 {p.dist!=null?distBand(p.dist).label:(p.locZone==="none"?"No location":p.locZone==="global"?"Global":"Unknown")}</span>
           <WeatherBadge post={p}/>
         </div>
 
@@ -1351,7 +1351,7 @@ function PostCard({post,onOpen,onLike,tier,isNextLocked,onViewProfile,onShare,on
             style={{fontSize:13,fontWeight:600,cursor:"pointer",display:"inline-block"}}>@{post.user}</div>
           <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
-        <span style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?distBand(post.dist).label:(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
+        <span onClick={e=>{e.stopPropagation();if(post.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map"))}} style={{background:`rgba(${post.dist==null?"104,104,160":post.dist<.3?"61,220,132":post.dist<.7?"255,77,109":"104,104,160"},.15)`,color:post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted,border:`1px solid ${post.dist==null?C.muted:post.dist<.3?C.green:post.dist<.7?C.accent:C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?distBand(post.dist).label:(post.locZone==="none"?"No location":post.locZone==="global"?"Global":"Unknown")}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -1564,7 +1564,7 @@ function WorldPostCard({post,onOpen,onLike,onShare,onShowLikers,userId,onShowVie
           <div style={{fontSize:11,color:C.muted,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}><span>{post.time}</span><CatBadge id={post.cat}/></div>
         </div>
         {post.country&&<span style={{fontSize:11,color:C.muted,background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"2px 7px",whiteSpace:"nowrap"}}>{post.country}</span>}
-        <span style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap"}}>📍 {post.dist!=null?distBand(post.dist).label:post.locZone==="none"?"No location":"Unknown"}</span>
+        <span onClick={e=>{e.stopPropagation();if(post.lat!=null)window.dispatchEvent(new CustomEvent("shareme-map"))}} style={{background:"rgba(104,104,160,.15)",color:C.muted,border:`1px solid ${C.muted}44`,borderRadius:6,padding:"2px 6px",fontSize:9,fontWeight:600,whiteSpace:"nowrap",cursor:post.lat!=null?"pointer":"default"}}>📍 {post.dist!=null?distBand(post.dist).label:post.locZone==="none"?"No location":"Unknown"}</span>
         <WeatherBadge post={post}/>
       </div>
       {post.img&&<div style={{margin:"0 12px 10px",borderRadius:11,overflow:"hidden"}}><img src={post.img} alt={`Photo shared by ${post.user||"ShareMe user"}`} loading="lazy" decoding="async" style={{width:"100%",display:"block",height:170,objectFit:"cover"}}/></div>}
@@ -3738,7 +3738,7 @@ export default function App() {
   useEffect(()=>{const on=()=>setOnline(true),off=()=>setOnline(false);window.addEventListener("online",on);window.addEventListener("offline",off);return()=>{window.removeEventListener("online",on);window.removeEventListener("offline",off);};},[]);
   const [authReady,setAuthReady]=useState(false); // true once the stored session (if any) has been checked
   const [user,setUser]=useState(null);
-  const [tab,setTab]=useState("feed"); const [focusPost,setFocusPost]=useState(null);
+  const [tab,setTab]=useState("feed"); useEffect(()=>{const f=()=>setTab("map");window.addEventListener("shareme-map",f);return ()=>window.removeEventListener("shareme-map",f)},[]); const [focusPost,setFocusPost]=useState(null);
   const [tier,setTier]=useState("free");
   // Launch offer expiry for this account (profiles.launch_until), or null.
   const [launchUntil,setLaunchUntil]=useState(null);
