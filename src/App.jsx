@@ -152,7 +152,7 @@ const gZ = id => LOC_ZONES.find(z=>z.id===id) || LOC_ZONES[0]; // default = area
 // Unknown distance is null, never 0: null used to read as "Very close"
 // because null coerces to 0, so it must be handled before the bands.
 const distBand = km => {
-  if (km==null) return { label:"Distance unknown", color:C.muted };
+  if (km==null) return { label:"Nearby", color:C.muted };
   if (km <= 5)  return { label:"Within 5 km", color:C.green };
   if (km <= 15) return { label:"5–15 km", color:C.gold };
   if (km <= 50) return { label:"15–50 km", color:C.blue };
