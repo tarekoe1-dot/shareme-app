@@ -1904,13 +1904,13 @@ function MapView({posts,loc,tier,locationError,onRetryLocation,onOpen}) {
       el.style.cssText=isExact?`width:${size}px;height:${size}px;font-size:20px;line-height:22px;text-align:center;cursor:pointer;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))`:`width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid ${C.bg};opacity:.95;box-shadow:0 0 0 2px ${color}44,0 2px 6px rgba(0,0,0,.4);cursor:pointer;transition:transform .15s;`; if(isExact) el.textContent="📍";
       el.addEventListener("mouseenter",()=>{el.style.transform="scale(1.4)";});
       el.addEventListener("mouseleave",()=>{el.style.transform="scale(1)";});
-      const pop=L.popup({closeButton:true,maxWidth:210,offset:[0,-4],autoPan:true}).setContent(`
-        <div style="padding:11px 13px;font-family:'DM Sans',sans-serif">
-          <div style="font-weight:700;font-size:13px;color:${C.text};margin-bottom:2px">@${escH(post.user)}</div>
-          <div style="color:${C.muted};font-size:11px;margin-bottom:7px">${post.dist!=null?distBand(post.dist).label:(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
-          <div style="font-size:12px;color:${C.text};line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
-          <div style="margin-top:7px;font-size:10px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
-          <button data-view-post style="margin-top:9px;width:100%;padding:7px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
+      const pop=L.popup({closeButton:true,maxWidth:300,minWidth:260,offset:[0,-4],autoPan:true}).setContent(`
+        <div style="padding:16px 18px;font-family:'DM Sans',sans-serif">
+          <div style="font-weight:700;font-size:15px;color:${C.text};margin-bottom:6px">@${escH(post.user)}</div>
+          <div style="color:${C.muted};font-size:11px;margin-bottom:12px">${post.dist!=null?distBand(post.dist).label:(post.locZone==="global"?"Global post":"No location")} · ${post.time}</div>
+          <div style="font-size:14px;color:${C.text};line-height:1.65;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${escH(post.content)}</div>
+          <div style="margin-top:12px;font-size:11px;color:${C.teal}">${post.locZone==="exact"?"📍 exact spot":"◉ approx. location"}</div>
+          <button data-view-post style="margin-top:14px;width:100%;padding:11px 0;border-radius:8px;border:none;background:${C.accent};color:#fff;font-weight:700;font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">View post →</button>
         </div>`);
       const m=L.marker([lat,lng],{icon:L.divIcon({html:el,className:"",iconSize:[size,size],iconAnchor:isExact?[size/2,size]:[size/2,size/2]}),zIndexOffset:1100}).bindPopup(pop).addTo(map);
       m.on("popupopen",e=>{const b=e.popup.getElement()?.querySelector("[data-view-post]"); if(b) b.onclick=()=>{ if(onOpen) onOpen(post); };});
