@@ -18,8 +18,8 @@ if(typeof window!=="undefined"){
 
 // ─── THEME ───────────────────────────────────────────────────
 const C = {
-  bg:"#08080e", surface:"#111118", card:"#181820", border:"#252535",
-  accent:"#ff4d6d", aS:"rgba(255,77,109,.15)", aG:"rgba(255,77,109,.4)",
+  bg:"#030712", surface:"rgba(10,18,36,.72)", card:"rgba(13,24,48,.62)", border:"rgba(94,234,212,.18)",
+  accent:"#2dd4bf", aS:"rgba(45,212,191,.14)", aG:"rgba(45,212,191,.35)",
   gold:"#f5c842", gS:"rgba(245,200,66,.12)",
   text:"#eeeef8", muted:"#6868a0", green:"#3ddc84",
   purple:"#7b2fff", blue:"#4d9fff", teal:"#2dd4bf", orange:"#ff8c42",
@@ -268,7 +268,7 @@ function GS() {
     <style>{`
       /* Fonts and Leaflet CSS are bundled locally. No Google Fonts or unpkg request, so visitor IP is not sent to those services. */
       * { box-sizing:border-box; margin:0; padding:0; }
-      body { background:${C.bg}; color:${C.text}; font-family:'DM Sans',sans-serif; overflow-x:hidden; touch-action:manipulation; }
+      body { background:radial-gradient(ellipse at 20% -10%,rgba(45,212,191,.22),transparent 55%),radial-gradient(ellipse at 90% 10%,rgba(217,70,239,.16),transparent 50%),${C.bg}; background-attachment:fixed; color:${C.text}; font-family:'DM Sans',sans-serif; overflow-x:hidden; touch-action:manipulation; }
       ::-webkit-scrollbar { width:3px; }
       ::-webkit-scrollbar-thumb { background:${C.border}; border-radius:2px; }
       @keyframes fU { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
@@ -315,14 +315,14 @@ const Spin = ({color="#fff",size=16}) => <div style={{width:size,height:size,bor
 const Btn = ({children,onClick,style={},disabled,ghost}) => (
   <button onClick={onClick} disabled={disabled} style={{
     background:ghost?"transparent":C.accent, color:ghost?C.muted:"#fff",
-    border:ghost?`1px solid ${C.border}`:"none", borderRadius:11, padding:"11px 18px",
+    border:ghost?`1px solid ${C.border}`:"none", borderRadius:999, padding:"10px 18px",
     fontFamily:"Syne,sans-serif", fontWeight:700, fontSize:13, cursor:disabled?"not-allowed":"pointer",
     transition:"all .2s", boxShadow:ghost?"none":`0 4px 14px ${C.aG}`, opacity:disabled?.5:1, ...style
   }}>{children}</button>
 );
 
 const Inp = ({style={}, textarea, rows=3, ...p}) => {
-  const base = {background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 12px",color:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,width:"100%",outline:"none",resize:"none",...style};
+  const base = {background:C.surface,border:`1px solid ${C.border}`,borderRadius:16,padding:"10px 12px",color:C.text,fontFamily:"DM Sans,sans-serif",fontSize:13,width:"100%",outline:"none",resize:"none",...style};
   return textarea ? <textarea style={base} rows={rows} {...p}/> : <input style={base} {...p}/>;
 };
 
